@@ -79,6 +79,9 @@ folder is used instead (reachable only with `adb shell run-as` on a debug build)
 
 ## Mods
 
+Rust mods built to WebAssembly (`.hmod` with `mod.wasm`) run on the phone, and `tools/android_mod.py` makes one from
+most PC mods: [docs/android-mods.md](docs/android-mods.md#convert-a-pc-mod-to-webassembly).
+
 `.hnmod` files that carry an Android build (`binaries` → `aarch64-linux-android`) run on the phone: share or
 open one with Horizon, use Profile → Install a mod, or copy it into `files/mods/`. Source-only `.hnmod` files
 need the PC launcher's compiler; Options → Mods says so. `.hmod` content mods go into `files/horizon-mods/`.

@@ -1660,11 +1660,18 @@ function renderMods() {
     const check = document.createElement('input');
     check.type = 'checkbox';
     check.checked = !!m.enabled;
+    check.disabled = !!m.problem;
     check.setAttribute('aria-label', t('Включить ', 'Enable ') + m.name);
     check.onchange = () => fire('toggleMod', { id: m.id, enabled: check.checked, kind: m.kind });
     const name = document.createElement('span');
     name.className = 'grow';
-    name.textContent = m.name + (m.kind === 'native' ? t(' · нативный', ' · native') : '');
+    name.textContent = m.name + ({ wasm: ' · WebAssembly', library: t(' · нативный', ' · native') }[m.type] || '');
+    if (m.problem) {
+      const why = document.createElement('p');
+      why.className = 'muted';
+      why.textContent = m.problem;
+      name.append(why);
+    }
     const del = document.createElement('button');
     del.textContent = t('Удалить', 'Delete');
     del.onclick = async () => {

@@ -15,6 +15,13 @@ OUT=target/android
 rm -rf "$OUT/stage" && mkdir -p "$OUT/stage/lib"
 # 32-bit ARM too, for the phones that run a 32-bit Android (Redmi 9A and the like); x86_64 for Chromebooks.
 ABIS="${HORIZON_ABIS:-arm64-v8a armeabi-v7a x86_64}"
+# The standard library every WebAssembly mod links with, built into the game (horizon-mod-wasm's
+# `android_std`): without it the game refuses all of them. HORIZON_WASM_STD names one already built.
+if [ -z "${HORIZON_WASM_STD:-}" ]; then
+  export HORIZON_WASM_STD="$PWD/$OUT/horizon-wasm-std.wasm"
+  cargo run --locked -p cargo-horizon-mod -- wasm-std "$HORIZON_WASM_STD"
+fi
+[ -s "$HORIZON_WASM_STD" ] || { echo "error: no wasm standard library at $HORIZON_WASM_STD" >&2; exit 1; }
 for ABI in $ABIS; do
   # cargo_tls.sh: std rebuilt with thread-local storage (Android has 128 pthread keys); see there. Run as cargo-ndk itself: cargo would set CARGO to its own path.
   HORIZON_REAL_CARGO="$(command -v cargo)" CARGO="$PWD/packaging/android/cargo_tls.sh" \

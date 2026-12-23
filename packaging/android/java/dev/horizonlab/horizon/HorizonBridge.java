@@ -196,19 +196,22 @@ public final class HorizonBridge {
 
     private JSONArray modsJson() {
         JSONArray out = new JSONArray();
-        Map<String, String> list = modList();
+        Map<String, String> list = ModFile.switches(home());
         for (String[] row : modFiles()) {
             try {
                 JSONObject m = new JSONObject();
                 m.put("file", row[0]);
                 m.put("folder", row[1]);
                 String id = row[2].isEmpty() ? row[0].replaceAll("\\.[^.]+$", "") : row[2];
+                boolean runs = !row[5].equals("source");
                 m.put("id", id);
                 m.put("name", row[3].isEmpty() ? id : row[3]);
                 m.put("kind", row[4]);
                 String line = list.get(id);
                 boolean on = row[4].equals("native") ? !"false".equals(line) : "true".equals(line);
-                m.put("enabled", on);
+                m.put("enabled", on && runs);
+                m.put("type", row[5]);
+                if (!runs) m.put("problem", ModInstall.sourceOnly(m.getString("name")));
                 out.put(m);
             } catch (Exception ignored) {
             }
@@ -607,7 +610,7 @@ public final class HorizonBridge {
      */
     private List<String[]> missingJars() {
         List<String[]> out = new ArrayList<>();
-        Map<String, String> on = modList();
+        Map<String, String> on = ModFile.switches(home());
         File[] files = new File(home(), "horizon-mods").listFiles();
         if (files == null) return out;
         for (File f : files) {
@@ -993,7 +996,7 @@ public final class HorizonBridge {
 
     // ---- mods and packs ----------------------------------------------------------------
 
-    /** The three folders' files: {file, folder, id, name, kind}. */
+    /** The three folders' files: {file, folder, id, name, kind, what it is ({@link ModFile.Kind}, lower case)}. */
     private List<String[]> modFiles() {
         List<String[]> out = new ArrayList<>();
         String[][] dirs = {{"mods", "native"}, {"horizon-native-mods", "native"}, {"horizon-mods", "content"}};
@@ -1011,36 +1014,17 @@ public final class HorizonBridge {
                 if (!f.isFile() || !(lower.endsWith(".hnmod") || lower.endsWith(".hmod"))) continue;
                 String id = "";
                 String name = "";
+                String type = "";
                 try {
-                    Map<String, String> manifest = manifestOf(f);
-                    id = manifest.getOrDefault("id", "");
-                    name = manifest.getOrDefault("name", "");
+                    ModFile mod = ModFile.read(f, ModInstall.target());
+                    if (mod != null) {
+                        id = mod.id;
+                        name = mod.name;
+                        type = mod.kind.name().toLowerCase(Locale.ROOT);
+                    }
                 } catch (Exception ignored) {
                 }
-                out.add(new String[] {f.getName(), d[0], id, name, d[1]});
-            }
-        }
-        return out;
-    }
-
-    /** The id/name of a mod file's manifest (native's JSON or content's TOML). */
-    private static Map<String, String> manifestOf(File file) throws Exception {
-        Map<String, String> out = new LinkedHashMap<>();
-        try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(file)) {
-            ZipEntry nativeManifest = zip.getEntry("horizon-native.json");
-            if (nativeManifest != null) {
-                JSONObject o = new JSONObject(readEntry(zip, nativeManifest));
-                out.put("id", o.optString("id", ""));
-            }
-            ZipEntry contentManifest = zip.getEntry("horizon-mod.toml");
-            if (contentManifest != null) {
-                for (String line : readEntry(zip, contentManifest).split("\n")) {
-                    String t = line.trim();
-                    // The mod's own id and name come before the first table: a [[jar]] has an id too.
-                    if (t.startsWith("[")) break;
-                    if (t.startsWith("id")) out.put("id", tomlValue(t));
-                    else if (t.startsWith("name")) out.put("name", tomlValue(t));
-                }
+                out.add(new String[] {f.getName(), d[0], id, name, d[1], type});
             }
         }
         return out;
@@ -1048,13 +1032,7 @@ public final class HorizonBridge {
 
     private static String tomlValue(String line) {
         int eq = line.indexOf('=');
-        if (eq < 0) return "";
-        String v = line.substring(eq + 1).trim();
-        if (v.startsWith("\"")) {
-            int end = v.indexOf('"', 1);
-            return end > 0 ? v.substring(1, end) : "";
-        }
-        return v;
+        return eq < 0 ? "" : ModFile.string(line.substring(eq + 1));
     }
 
     private static String readEntry(java.util.zip.ZipFile zip, ZipEntry e) throws Exception {
@@ -1070,45 +1048,21 @@ public final class HorizonBridge {
         }
     }
 
-    /** `horizon-mods.txt` as id → "true"/"false". */
-    private Map<String, String> modList() {
-        Map<String, String> out = new LinkedHashMap<>();
-        File f = new File(home(), "horizon-mods.txt");
-        if (!f.isFile()) return out;
-        try {
-            for (String line : new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8).split("\n")) {
-                int colon = line.indexOf(':');
-                if (colon <= 0) continue;
-                String key = line.substring(0, colon).trim();
-                if (!key.startsWith("mod.")) continue;
-                out.put(key.substring(4), line.substring(colon + 1).trim());
-            }
-        } catch (Exception ignored) {
-        }
-        return out;
-    }
-
     private void setMod(String id, boolean enabled) {
-        if (id.isEmpty()) return;
-        File f = new File(home(), "horizon-mods.txt");
-        List<String> lines = new ArrayList<>();
-        boolean found = false;
         try {
-            if (f.isFile()) {
-                for (String line : new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8).split("\n")) {
-                    if (line.trim().isEmpty()) continue;
-                    if (line.startsWith("mod." + id + ":")) {
-                        lines.add("mod." + id + ":" + enabled);
-                        found = true;
-                    } else {
-                        lines.add(line);
-                    }
+            if (enabled) {
+                for (String[] row : modFiles()) {
+                    if (!row[2].equals(id)) continue;
+                    ModFile mod = ModFile.read(new File(new File(home(), row[1]), row[0]), ModInstall.target());
+                    if (mod == null) continue;
+                    List<String> missing = mod.missing(home());
+                    if (mod.runs() && missing.isEmpty()) continue;
+                    // On all the same, the mod does nothing or the game refuses to start.
+                    toast(mod.runs() ? mod.name + ": " + ModInstall.needs(missing) : ModInstall.sourceOnly(mod.name));
+                    return;
                 }
             }
-            if (!found) lines.add("mod." + id + ":" + enabled);
-            StringBuilder text = new StringBuilder();
-            for (String line : lines) text.append(line).append('\n');
-            writeFile(f, text.toString().getBytes(StandardCharsets.UTF_8));
+            ModFile.setSwitch(home(), id, enabled);
         } catch (Exception e) {
             toast(Ui.t("Не удалось переключить мод.", "Could not switch the mod."));
         }
@@ -1252,16 +1206,21 @@ public final class HorizonBridge {
         String name = displayName(uri);
         if (!safeName(name)) throw new Exception(Ui.t("плохое имя файла", "bad file name"));
         File staging = new File(home(), name + ".part");
-        copy(uri, staging, 64L << 20);
+        copy(uri, staging, 256L << 20);
         String lower = name.toLowerCase(Locale.ROOT);
         String folder;
         String message;
-        if (lower.endsWith(".hnmod")) {
-            folder = "mods";
-            message = Ui.t("Мод установлен. Перезапустите игру.", "Mod installed. Restart the game.");
-        } else if (lower.endsWith(".hmod")) {
-            folder = "horizon-mods";
-            message = Ui.t("Мод установлен. Включите его здесь.", "Mod installed. Turn it on here.");
+        if (lower.endsWith(".hnmod") || lower.endsWith(".hmod")
+                || isZip(staging) && (zipHas(staging, "horizon-native.json") || zipHas(staging, "horizon-mod.toml"))) {
+            try {
+                message = ModInstall.install(staging, name, home());
+            } finally {
+                staging.delete();
+            }
+            JSONObject o = new JSONObject();
+            o.put("ok", true);
+            o.put("message", message);
+            return o;
         } else if (lower.endsWith(".hshader")) {
             folder = "shaderpacks";
             message = Ui.t("Шейдерпак установлен. Перезапустите игру.", "Shader pack installed. Restart the game.");
@@ -1269,9 +1228,6 @@ public final class HorizonBridge {
             if (zipHas(staging, "horizon-shaders.toml") || zipHas(staging, "shaders/")) {
                 folder = "shaderpacks";
                 message = Ui.t("Шейдерпак установлен. Перезапустите игру.", "Shader pack installed. Restart the game.");
-            } else if (zipHas(staging, "horizon-native.json") || zipHas(staging, "horizon-mod.toml")) {
-                folder = "mods";
-                message = Ui.t("Мод установлен. Перезапустите игру.", "Mod installed. Restart the game.");
             } else if (zipHas(staging, "pack.mcmeta")) {
                 folder = "resourcepacks";
                 message = Ui.t("Ресурспак установлен. Перезапустите игру.", "Resource pack installed. Restart the game.");

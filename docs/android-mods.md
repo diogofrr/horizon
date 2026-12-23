@@ -1,5 +1,26 @@
 # Моды для Android / Mods on Android
 
+## Convert a PC mod to WebAssembly
+
+The Android game runs two kinds of Rust mod: a `.hmod` with `mod.wasm`, in the game's sandbox and on every phone,
+and a `.hnmod` with a library built for the phone (the rest of this page). Most mods of the
+[registry](https://github.com/horizon-rust/horizon-mods) are neither: a native `.hmod` is Rust source for the PC
+launcher. The same source builds to `mod.wasm` when it only uses the mod API:
+
+```sh
+python3 tools/android_mod.py --check carryon   # can it run on Android?
+python3 tools/android_mod.py carryon           # -> target/android-mods/carryon.hmod
+```
+
+It takes a registry id, a `.hmod` file or a mod's folder, and needs rustup. Without a PC, run the **android mod**
+workflow from the repository's Actions tab. Open the result with Horizon to install it.
+
+- A mod with `[[native.mixin]]`, `bridge`, `state`, `module` or `loop` tables edits the game's own source: PC only.
+- A mod made for another version of the mod API may not compile, or may be refused when the game starts:
+  **Options → Mods** says why.
+- An APK runs WebAssembly mods only with the standard library they link with. `build_apk.sh` builds it in; a copy
+  named `horizon-wasm-std.wasm` in the game folder, from the same source, also works.
+
 [Русский](#русский) · [English](#english)
 
 ## Русский

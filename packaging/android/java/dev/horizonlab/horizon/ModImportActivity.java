@@ -22,7 +22,7 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
 /**
- * Installs a mod (.hnmod -> mods/, .hmod -> horizon-mods/), a shader pack
+ * Installs a mod ({@link ModInstall}), a shader pack
  * (.hshader or shader .zip -> shaderpacks/), or a resource pack (pack.mcmeta .zip -> resourcepacks/)
  * opened with Horizon, shared to it, or picked from the Profile screen.
  */
@@ -32,8 +32,8 @@ public class ModImportActivity extends Activity {
     private AlertDialog dialog;
 
     private enum Kind {
-        NATIVE_MOD,
-        CONTENT_MOD,
+        /** Any mod: {@link ModInstall} finds its folder. */
+        MOD,
         SHADER_PACK,
         RESOURCE_PACK
     }
@@ -161,6 +161,10 @@ public class ModImportActivity extends Activity {
                         "Unsupported file (expected .hnmod, .hmod, .hshader, or a shader/resource pack .zip): ") + name);
                 return;
             }
+            if (target.kind == Kind.MOD) {
+                toast(ModInstall.install(staged, name, new File(SetupActivity.home(this))));
+                return;
+            }
             File dir = new File(SetupActivity.home(this), target.folder);
             dir.mkdirs();
             File out = new File(dir, target.fileName);
@@ -198,22 +202,15 @@ public class ModImportActivity extends Activity {
                 return Ui.t("Ресурспак установлен: ", "Resource pack installed: ") + target.fileName
                         + Ui.t(". Выберите его в Настройки > Наборы ресурсов.",
                         ". Select it in Options > Resource Packs.");
-            case NATIVE_MOD:
-            case CONTENT_MOD:
             default:
-                return Ui.t("Мод установлен: ", "Mod installed: ") + target.fileName
-                        + Ui.t(". Перезапустите игру; он в Настройки > Моды.",
-                        ". Restart the game; it is in Options > Mods.");
+                return target.fileName;
         }
     }
 
     private Target classify(File staged, String name) {
         String lower = name.toLowerCase(Locale.ROOT);
-        if (lower.endsWith(".hnmod")) {
-            return new Target("mods", name, Kind.NATIVE_MOD);
-        }
-        if (lower.endsWith(".hmod")) {
-            return new Target("horizon-mods", name, Kind.CONTENT_MOD);
+        if (lower.endsWith(".hnmod") || lower.endsWith(".hmod")) {
+            return new Target("", name, Kind.MOD);
         }
         if (lower.endsWith(".hshader")) {
             return new Target("shaderpacks", name, Kind.SHADER_PACK);
@@ -252,7 +249,7 @@ public class ModImportActivity extends Activity {
                 } else if (entryLower.equals("pack.mcmeta")
                         || (entryLower.endsWith("/pack.mcmeta") && depth(entryLower) == 1)) {
                     hasPackMcmeta = true;
-                } else if (entryLower.equals("horizon-mod.toml")
+                } else if (entryLower.equals("horizon-mod.toml") || entryLower.equals("horizon-native.json")
                         || (entryLower.endsWith("/horizon-mod.toml") && depth(entryLower) == 1)) {
                     hasHorizonMod = true;
                 }
@@ -270,8 +267,7 @@ public class ModImportActivity extends Activity {
             return new Target("shaderpacks", outName, Kind.SHADER_PACK);
         }
         if (hasHorizonMod) {
-            String outName = normalizeExtension(name, lower, ".hmod");
-            return new Target("horizon-mods", outName, Kind.CONTENT_MOD);
+            return new Target("", name, Kind.MOD);
         }
         if (hasPackMcmeta) {
             String outName = lower.endsWith(".zip") ? name : name + ".zip";

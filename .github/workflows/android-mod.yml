@@ -1,0 +1,52 @@
+name: android mod
+# Converts Rust mods of the Horizon registry to WebAssembly for the Android game (tools/android_mod.py), so nobody
+# needs a PC for it. The build runs the mods' own code: this workflow holds no secret and no write permission.
+on:
+  # A push proves the tool on a few real mods.
+  push:
+    branches: [android-mods]
+    paths-ignore: ['**.md', 'docs/**']
+  workflow_dispatch:
+    inputs:
+      mods:
+        description: Registry ids, separated by spaces (carryon waila tree_feller)
+        required: true
+permissions:
+  contents: read
+jobs:
+  convert:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: rust
+        run: echo "version=$(cat tools/ci/rust-version)" >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec
+        with:
+          toolchain: ${{ steps.rust.outputs.version }}
+          components: rust-src
+          targets: wasm32-unknown-unknown
+      - name: Convert
+        env:
+          MODS: ${{ inputs.mods || 'carryon waila tree_feller' }}
+        run: |
+          set -uo pipefail
+          read -ra mods <<< "$MODS"
+          failed=0
+          for mod in "${mods[@]}"; do
+            if python3 tools/android_mod.py -- "$mod"; then
+              echo "- $mod: converted" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "- $mod: **not converted**, see the log" >> "$GITHUB_STEP_SUMMARY"
+              failed=1
+            fi
+          done
+          exit $failed
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: android-mods
+          path: target/android-mods/*.hmod
+          if-no-files-found: ignore
