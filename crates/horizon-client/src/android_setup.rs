@@ -41,8 +41,65 @@ fn set(f: impl FnOnce(&mut Status)) {
     let mut s = STATUS.lock().unwrap_or_else(|e| e.into_inner());
     f(s.get_or_insert_with(Status::default));
 }
+
+/// `logs/setup.log`, which the launcher's Logs tab shows: the download runs in the launcher's
+/// process, where the game's own log isn't open.
+static JOURNAL: Mutex<Option<fs::File>> = Mutex::new(None);
+/// The most the journal of earlier downloads keeps before it starts over.
+const JOURNAL_LIMIT: u64 = 1 << 20;
+/// Counts the setups started: an earlier one's watcher stops.
+static RUNS: AtomicUsize = AtomicUsize::new(0);
+
+fn open_journal(home: &Path) -> std::io::Result<fs::File> {
+    let path = home.join("logs").join("setup.log");
+    fs::create_dir_all(home.join("logs"))?;
+    if fs::metadata(&path).is_ok_and(|m| m.len() > JOURNAL_LIMIT) {
+        fs::remove_file(&path)?;
+    }
+    fs::OpenOptions::new().create(true).append(true).open(&path)
+}
+
+/// A line of the journal, in the form of the game's log.
+fn note(level: log::Level, text: &str) {
+    log::log!(level, "setup: {text}");
+    if let Some(file) = JOURNAL.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+        let time = chrono::Local::now().format("%H:%M:%S");
+        let _ = writeln!(file, "[{time}] [Setup/{level}]: {}", text.replace('\n', " "));
+    }
+}
+
+/// Every ten seconds of a running setup: how far it is, or for how long nothing arrived.
+fn watch(run: usize) {
+    let mut last = (0, 0);
+    let mut quiet = 0;
+    loop {
+        std::thread::sleep(std::time::Duration::from_secs(10));
+        let status = STATUS.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_default();
+        if !status.running || RUNS.load(Ordering::SeqCst) != run {
+            return;
+        }
+        let now = (FILES_DONE.load(Ordering::Relaxed), BYTES_DONE.load(Ordering::Relaxed));
+        let progress = format!(
+            "{}: {} of {} files, {} of {} KB",
+            status.stage,
+            now.0,
+            FILES_TOTAL.load(Ordering::Relaxed),
+            now.1 >> 10,
+            BYTES_TOTAL.load(Ordering::Relaxed) >> 10
+        );
+        if now == last {
+            quiet += 10;
+            note(log::Level::Warn, &format!("nothing new for {quiet} s ({progress})"));
+        } else {
+            quiet = 0;
+            note(log::Level::Info, &progress);
+        }
+        last = now;
+    }
+}
+
 fn stage(text: &str) {
-    log::info!("setup: {text}");
+    note(log::Level::Info, &format!("stage: {text}"));
     set(|s| s.stage = text.into());
 }
 fn counters(files: usize, bytes: u64) {
@@ -103,7 +160,7 @@ fn ipv4_first(netloc: &str) -> std::io::Result<Vec<std::net::SocketAddr>> {
 /// What went wrong while the setup goes on trying ("" once it works): the screen shows it.
 fn retrying(error: &str) {
     if !error.is_empty() {
-        log::warn!("setup, trying again: {error}");
+        note(log::Level::Warn, &format!("trying again after: {error}"));
     }
     set(|s| s.error = error.into());
 }
@@ -295,7 +352,13 @@ fn run(home: &Path, derived: &str) -> Result<(), String> {
 
     stage("version");
     counters(1, 0);
+    match ipv4_first("piston-meta.mojang.com:443") {
+        Ok(addresses) => note(log::Level::Info, &format!("piston-meta.mojang.com is at {addresses:?}")),
+        Err(e) => note(log::Level::Warn, &format!("piston-meta.mojang.com was not found: {e}")),
+    }
+    let started = std::time::Instant::now();
     let version = version_json(&agent, &lock)?;
+    note(log::Level::Info, &format!("the version file took {} ms", started.elapsed().as_millis()));
     let client = &version["downloads"]["client"];
     let client_sha1 = lock["minecraft"]["client_sha1"].as_str().ok_or("lock: no client_sha1")?;
     if client["sha1"].as_str() != Some(client_sha1) {
@@ -543,11 +606,18 @@ extern "system" fn Java_dev_horizonlab_horizon_SetupActivity_nativeStart(
         }
         *s = Some(Status { running: true, ..Status::default() });
     }
+    let journal = open_journal(&home).inspect_err(|e| log::warn!("setup: no logs/setup.log: {e}")).ok();
+    *JOURNAL.lock().unwrap_or_else(|e| e.into_inner()) = journal;
+    let started = format!("{}: the setup starts", chrono::Local::now().format("%Y-%m-%d"));
+    note(log::Level::Info, &started);
+    let number = RUNS.fetch_add(1, Ordering::SeqCst) + 1;
+    std::thread::spawn(move || watch(number));
     std::thread::spawn(move || {
         let result = std::panic::catch_unwind(|| run(&home, &url))
             .unwrap_or_else(|_| Err("internal error".into()));
-        if let Err(e) = &result {
-            log::error!("setup: {e}");
+        match &result {
+            Ok(()) => note(log::Level::Info, "the game files are ready"),
+            Err(e) => note(log::Level::Error, e),
         }
         set(|s| {
             s.running = false;

@@ -370,6 +370,26 @@ public final class HorizonBridge {
                     shareBytes(payload.optString("name", "horizon"), payload.optString("mime", "application/octet-stream"),
                             payload.optString("base64", ""), true, id);
                     return;
+                case "logs": {
+                    final JSONObject asked = payload;
+                    final String answer = id;
+                    new Thread(new Runnable() {
+                        public void run() {
+                            a.respond(answer, logs(asked));
+                        }
+                    }, "horizon-logs").start();
+                    return;
+                }
+                case "copyText": {
+                    final String text = payload.optString("text", "");
+                    a.runOnUiThread(new Runnable() {
+                        public void run() {
+                            ((android.content.ClipboardManager) a.getSystemService(android.content.Context.CLIPBOARD_SERVICE))
+                                    .setPrimaryClip(android.content.ClipData.newPlainText("Horizon", text));
+                        }
+                    });
+                    break;
+                }
                 case "shareLogs":
                     a.runOnUiThread(new Runnable() {
                         public void run() {
@@ -426,6 +446,31 @@ public final class HorizonBridge {
         }
         pushState();
         if (id != null) a.respond(id, new JSONObject().toString());
+    }
+
+    /** The Logs tab: what there is to read, and the asked log's end unless it is still the page's {size, time}. */
+    private String logs(JSONObject asked) {
+        try {
+            List<LogFiles.Entry> entries = LogFiles.list(home(), data(), internal());
+            JSONArray files = new JSONArray();
+            for (LogFiles.Entry e : entries) {
+                files.put(new JSONObject().put("id", e.id).put("kind", e.kind)
+                        .put("name", e.file == null ? "logcat" : e.file.getName())
+                        .put("size", e.file == null ? 0 : e.file.length())
+                        .put("time", e.file == null ? 0 : e.file.lastModified()));
+            }
+            JSONObject o = new JSONObject().put("files", files);
+            LogFiles.Entry e = LogFiles.find(entries, asked.optString("id", ""));
+            if (e == null) return o.toString();
+            long size = e.file == null ? 0 : e.file.length();
+            long time = e.file == null ? 0 : e.file.lastModified();
+            o.put("id", e.id).put("size", size).put("time", time);
+            boolean same = e.file != null && size == asked.optLong("size", -1) && time == asked.optLong("time", -1);
+            if (!same) o.put("text", LogFiles.read(e));
+            return o.toString();
+        } catch (Exception e) {
+            return errorJson(e.toString());
+        }
     }
 
     private static String errorJson(String message) {

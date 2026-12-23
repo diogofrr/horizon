@@ -45,8 +45,10 @@ final class LogShare {
         File zip = new File(dir, "horizon-logs-" + stamp + ".zip");
         try (ZipOutputStream out = new ZipOutputStream(new FileOutputStream(zip))) {
             add(out, new File(home, "logs/latest.log"), "logs/latest.log");
-            for (File f : newest(new File(home, "logs"), 5, "latest.log")) add(out, f, "logs/" + f.getName());
-            for (File f : newest(new File(home, "crash-reports"), 5, null)) add(out, f, "crash-reports/" + f.getName());
+            for (File f : newest(new File(home, "logs"), 5, "latest.log", "setup.log", ".lock")) add(out, f, "logs/" + f.getName());
+            add(out, new File(Storage.privateHome(a), "logs/setup.log"), "setup.log");
+            add(out, new File(a.getFilesDir(), "crash-last.txt"), "crash-last.txt");
+            for (File f : newest(new File(home, "crash-reports"), 5)) add(out, f, "crash-reports/" + f.getName());
             add(out, new File(home, "horizon-graphics.txt"), "horizon-graphics.txt");
             add(out, new File(a.getFilesDir(), "safe-mode.txt"), "safe-mode.txt");
             out.putNextEntry(new ZipEntry("device.txt"));
@@ -70,7 +72,7 @@ final class LogShare {
                 + "Game folder in shared storage: " + Storage.inShared(a) + "\n";
     }
 
-    private static File[] newest(File dir, int n, String skip) {
+    private static File[] newest(File dir, int n, String... skip) {
         File[] all = dir.listFiles();
         if (all == null) return new File[0];
         Arrays.sort(all, new Comparator<File>() {
@@ -80,7 +82,7 @@ final class LogShare {
         });
         java.util.List<File> out = new java.util.ArrayList<>();
         for (File f : all) {
-            if (!f.isFile() || f.getName().equals(skip)) continue;
+            if (!f.isFile() || Arrays.asList(skip).contains(f.getName())) continue;
             out.add(f);
             if (out.size() == n) break;
         }

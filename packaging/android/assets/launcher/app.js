@@ -4,7 +4,7 @@
    the Android bridge (`Horizon`), which owns the files the game reads. */
 const $ = id => document.getElementById(id);
 const H = window.Horizon;
-const PAGE_ORDER = ['home', 'versions', 'mods', 'skins', 'news', 'profile', 'settings', 'controls'];
+const PAGE_ORDER = ['home', 'versions', 'mods', 'skins', 'logs', 'news', 'profile', 'settings', 'controls'];
 
 /* ---- local launcher state (library of skins and layouts, language) ---- */
 const DEFAULTS = { lang: '', skins: [], activeSkin: 'steve', skinChosen: false, layouts: [], activeLayout: '', layout: '', fontMode: 'pixel' };
@@ -120,6 +120,12 @@ const DICT = [
   ['Модель рук', 'Arm model'],
   ['Миры', 'Worlds'],
   ['Моды', 'Mods'],
+  ['Логи', 'Logs'],
+  ['Сохранить ZIP', 'Save ZIP'],
+  ['Все строки', 'All lines'],
+  ['Предупреждения и ошибки', 'Warnings and errors'],
+  ['Только ошибки', 'Errors only'],
+  ['Обновлять сразу', 'Live'],
   ['Мои раскладки', 'My layouts'],
   ['Мультитач включён: несколько пальцев работают одновременно', 'Multitouch is on: several fingers work at once'],
   ['Название', 'Name'],
@@ -263,6 +269,9 @@ const ATTR_DICT = [
   ['Настройки', 'Settings'],
   ['Повернуть персонажа', 'Rotate the character'],
   ['Поиск скинов', 'Search skins'],
+  ['Поиск по логу', 'Search the log'],
+  ['Файл лога', 'Log file'],
+  ['Уровень', 'Level'],
   ['Предпросмотр персонажа', 'Character preview'],
   ['Например F6', 'For example F6'],
   ['Например Tab или /give', 'For example Tab or /give'],
@@ -395,6 +404,12 @@ const RU2UK = new Map([
   ['Модель рук', 'Модель рук'],
   ['Миры', 'Світи'],
   ['Моды', 'Моди'],
+  ['Логи', 'Логи'],
+  ['Сохранить ZIP', 'Зберегти ZIP'],
+  ['Все строки', 'Усі рядки'],
+  ['Предупреждения и ошибки', 'Попередження та помилки'],
+  ['Только ошибки', 'Лише помилки'],
+  ['Обновлять сразу', 'Оновлювати одразу'],
   ['Мои раскладки', 'Мої розкладки'],
   ['Мультитач включён: несколько пальцев работают одновременно', 'Мультитач увімкнено: кілька пальців працюють одночасно'],
   ['Название', 'Назва'],
@@ -531,6 +546,9 @@ const RU2UK = new Map([
   ['Макет игрового экрана', 'Макет ігрового екрана'],
   ['Повернуть персонажа', 'Повернути персонажа'],
   ['Поиск скинов', 'Пошук скінів'],
+  ['Поиск по логу', 'Пошук у журналі'],
+  ['Файл лога', 'Файл журналу'],
+  ['Уровень', 'Рівень'],
   ['Предпросмотр персонажа', 'Попередній перегляд персонажа'],
   ['Например F6', 'Наприклад F6'],
   ['Например Tab или /give', 'Наприклад Tab або /give'],
@@ -808,6 +826,7 @@ function go(p, record = true) {
   if (p === 'skins') renderLibrary();
   if (p === 'mods') renderMods();
   if (p === 'controls') renderTouch();
+  pollLogs(true);
 }
 document.addEventListener('click', e => {
   const el = e.target.closest('[data-go]');
@@ -893,6 +912,7 @@ function render() {
   renderMods();
   renderVersions();
   renderChangelog();
+  renderLogs();
   renderControls();
 }
 
@@ -1699,8 +1719,124 @@ function renderVersions() {
   btn.textContent = N.ready ? t('Выбрано', 'Selected') : t('Выбрать', 'Choose');
 }
 
+/* ---- logs ---- */
+/** The page draws this many of a log's last lines; copying takes the same ones. */
+const LOG_LINES = 1500;
+const LOG_LEVELS = { V: 'info', D: 'info', I: 'info', W: 'warn', E: 'error', F: 'error',
+  TRACE: 'info', DEBUG: 'info', INFO: 'info', WARN: 'warn', ERROR: 'error', FATAL: 'error' };
+const log = { id: '', files: [], size: -1, time: -1, text: '', lines: [], shown: [], timer: 0, asked: 0, error: '' };
+function logName(f) {
+  switch (f.kind) {
+    case 'game': return t('Игра (последний запуск)', 'Game (last start)');
+    case 'setup': return t('Загрузка файлов игры', 'Game files download');
+    case 'crash': return t('Последний сбой', 'Last crash');
+    case 'system': return t('Система Android', 'Android system');
+    case 'report': return t('Сбой: ', 'Crash: ') + f.name.replace(/^crash-|\.txt$/g, '');
+    default: return t('Игра: ', 'Game: ') + f.name.replace('.log.gz', '');
+  }
+}
+/** Each line with its level; a line without one (a stack, a long message) goes on with the last. */
+function parseLog(text, kind) {
+  let level = kind === 'crash' || kind === 'report' ? 'error' : 'info';
+  const lines = text.split('\n');
+  if (lines[lines.length - 1] === '') lines.pop();
+  return lines.map(line => {
+    const m = /^\[\d\d:\d\d:\d\d\] \[.*?\/(TRACE|DEBUG|INFO|WARN|ERROR|FATAL)\]/.exec(line)
+      || /^\d\d-\d\d [\d:.]+ +\d+ +\d+ ([VDIWEF]) /.exec(line);
+    if (m) level = LOG_LEVELS[m[1]];
+    return { line, level };
+  });
+}
+function renderLogs() {
+  const select = $('logFile');
+  const options = log.files.map(f => {
+    const o = document.createElement('option');
+    o.value = f.id;
+    o.textContent = logName(f);
+    return o;
+  });
+  // A rebuilt list closes the one the player has open: only when it changed.
+  const key = options.map(o => o.value + o.textContent).join('|');
+  if (select.dataset.key !== key) {
+    select.dataset.key = key;
+    select.replaceChildren(...options);
+  }
+  select.value = log.id;
+  const want = $('logLevel').value, find = $('logSearch').value.trim().toLowerCase();
+  const found = log.lines.filter(l => (want === 'all' || l.level === 'error' || l.level === want)
+    && (!find || l.line.toLowerCase().includes(find)));
+  log.shown = found.slice(-LOG_LINES);
+  const view = $('logView');
+  const atEnd = view.scrollHeight - view.scrollTop - view.clientHeight < 24;
+  const drawn = document.createDocumentFragment();
+  for (const l of log.shown) {
+    const row = document.createElement('div');
+    if (l.level !== 'info') row.className = l.level;
+    row.textContent = l.line || ' ';
+    drawn.append(row);
+  }
+  if (!log.shown.length) {
+    const row = document.createElement('div');
+    row.className = 'empty';
+    row.textContent = log.error ? errText(log.error) : log.lines.length ? t('Таких строк нет.', 'No lines like that.')
+      : t('Здесь пока пусто. Запустите игру или загрузку, и строки появятся.', 'Nothing here yet. Start the game or the download and lines will appear.');
+    drawn.append(row);
+  }
+  view.replaceChildren(drawn);
+  if (atEnd) view.scrollTop = view.scrollHeight;
+  const errors = log.lines.filter(l => l.level === 'error').length, warnings = log.lines.filter(l => l.level === 'warn').length;
+  $('logInfo').textContent = t('Строк: ', 'Lines: ') + log.shown.length + (found.length > LOG_LINES ? ' / ' + found.length : '')
+    + '  ·  ' + t('ошибок: ', 'errors: ') + errors + '  ·  ' + t('предупреждений: ', 'warnings: ') + warnings;
+  $('logCopy').disabled = !log.shown.length;
+}
+/** Reads the open log, and again while the tab is on screen and "Live" is on. */
+async function pollLogs(fresh) {
+  clearTimeout(log.timer);
+  const asked = ++log.asked;
+  if (currentPage !== 'logs') return;
+  if (document.hidden) return;
+  const r = await nativeCall('logs', { id: log.id, size: fresh ? -1 : log.size, time: fresh ? -1 : log.time });
+  if (asked !== log.asked || currentPage !== 'logs') return;
+  log.error = r.error || '';
+  if (r.files) log.files = r.files;
+  if (!log.error && !log.files.some(f => f.id === log.id)) {
+    // First visit: what was written last, so a stuck download or a crash is already open.
+    const newest = log.files.filter(f => f.time).sort((a, b) => b.time - a.time)[0];
+    log.id = (newest || log.files[0] || { id: '' }).id;
+    if (log.id) { pollLogs(true); return; }
+  }
+  const changed = r.text !== undefined && (fresh || r.text !== log.text);
+  if (r.id) { log.size = r.size; log.time = r.time; }
+  if (changed) {
+    log.text = r.text;
+    log.lines = parseLog(r.text, (log.files.find(f => f.id === r.id) || {}).kind);
+  }
+  if (changed || log.error || $('logFile').options.length !== log.files.length) renderLogs();
+  if (fresh) $('logView').scrollTop = $('logView').scrollHeight;
+  if ($('logLive').checked) log.timer = setTimeout(pollLogs, log.id === 'system' ? 4000 : 1500);
+}
+$('logFile').onchange = () => {
+  log.id = $('logFile').value;
+  log.text = '';
+  log.lines = [];
+  pollLogs(true);
+};
+$('logLevel').onchange = renderLogs;
+$('logSearch').oninput = renderLogs;
+$('logLive').onchange = () => pollLogs();
+document.addEventListener('visibilitychange', () => pollLogs());
+$('logCopy').onclick = async () => {
+  // Android refuses a clipboard text near 1 MB.
+  const text = log.shown.map(l => l.line).join('\n').slice(-200000);
+  const r = await nativeCall('copyText', { text });
+  toast(r && r.error ? errText(r.error) : t('Скопировано', 'Copied'));
+};
+$('logSave').onclick = () => nativeCall('saveLogs');
+$('logShare').onclick = () => nativeCall('shareLogs');
+
 /* ---- changelog ---- */
 const CHANGES = [
+  ['Вкладка «Логи»: игра, загрузка файлов и сбои прямо в лаунчере, с поиском, фильтром ошибок, копированием и ZIP.', 'A Logs tab: the game, the download and crashes right in the launcher, with search, an errors filter, copying and a ZIP.'],
   ['Новый лаунчер по макету: вкладки Играть, Установки, Моды, Скины, Список изменений, боковая панель и нижняя навигация на телефоне.', 'A new launcher from the mock: Play, Versions, Mods, Skins, Changelog tabs, a side panel and bottom navigation on the phone.'],
   ['Менеджер раскладок управления: создать, копировать, переименовать, удалить, импорт/экспорт JSON, джойстик/крестовина, превью 20:9, 16:9, 4:3; размер, прозрачность, скрыть, дублировать, добавить кнопку. Игра применяет выбранную раскладку.', 'A control layout manager: create, copy, rename, delete, import/export JSON, joystick/D-pad, 20:9, 16:9 and 4:3 previews; size, opacity, hide, duplicate, add a button. The game applies the chosen layout.'],
   ['Графические настройки в лаунчере пишут в те же опции, что читает игра: рендер Vulkan/GLES3, пресет, дальность, LOD, лимит FPS до 260, масштаб разрешения и интерфейса, облака, частицы, плавное освещение, VSync.', 'Graphics settings in the launcher write the options the game reads: Vulkan/GLES3, preset, render distance, LOD, an FPS limit up to 260, render and GUI scale, clouds, particles, smooth lighting, VSync.'],
