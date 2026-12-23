@@ -1,22 +1,48 @@
 name: android mod
-# Converts Rust mods of the Horizon registry to WebAssembly for the Android game (tools/android_mod.py), so nobody
-# needs a PC for it. The build runs the mods' own code: this workflow holds no secret and no write permission.
+# Converts Rust mods of the Horizon registry to WebAssembly (tools/android_mod.py), so nobody needs a PC for it: the
+# ids given by hand, else packaging/android/mods.txt. The same files work on the phone and on the PC's server. The
+# build runs the mods' own code: this workflow holds no secret and no write permission.
 on:
-  # A push proves the tool on a few real mods.
   push:
-    branches: [android-mods]
-    paths-ignore: ['**.md', 'docs/**']
+    branches: [android-mods, windows-server]
+    paths: [packaging/android/mods.txt, tools/android_mod.py, .github/workflows/android-mod.yml]
   workflow_dispatch:
     inputs:
       mods:
-        description: Registry ids, separated by spaces (carryon waila tree_feller)
-        required: true
+        description: Registry ids, separated by spaces (empty = packaging/android/mods.txt)
 permissions:
   contents: read
 jobs:
-  convert:
+  plan:
     runs-on: ubuntu-24.04
-    timeout-minutes: 180
+    timeout-minutes: 5
+    outputs:
+      groups: ${{ steps.groups.outputs.groups }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: groups
+        env:
+          MODS: ${{ inputs.mods }}
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os, re
+          text = os.environ["MODS"].strip() or open("packaging/android/mods.txt", encoding="utf-8").read()
+          mods = list(dict.fromkeys(re.sub(r"#.*", "", text).split()))
+          bad = [m for m in mods if not re.fullmatch(r"[a-z0-9_-]{1,64}", m)]
+          assert mods and not bad, f"not registry ids: {bad}"
+          count = min(14, len(mods))
+          print("groups=" + json.dumps([" ".join(mods[i::count]) for i in range(count)]))
+          PY
+  convert:
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        group: ${{ fromJSON(needs.plan.outputs.groups) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -30,23 +56,34 @@ jobs:
           targets: wasm32-unknown-unknown
       - name: Convert
         env:
-          MODS: ${{ inputs.mods || 'carryon waila tree_feller' }}
+          MODS: ${{ matrix.group }}
         run: |
           set -uo pipefail
           read -ra mods <<< "$MODS"
-          failed=0
+          mkdir -p target/android-mods/logs
           for mod in "${mods[@]}"; do
-            if python3 tools/android_mod.py -- "$mod"; then
+            if python3 tools/android_mod.py -- "$mod" 2>&1 | tee "target/android-mods/logs/$mod.log"; then
               echo "- $mod: converted" >> "$GITHUB_STEP_SUMMARY"
+              rm "target/android-mods/logs/$mod.log"
             else
+              echo "::warning title=$mod::not converted"
               echo "- $mod: **not converted**, see the log" >> "$GITHUB_STEP_SUMMARY"
-              failed=1
             fi
           done
-          exit $failed
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
+        with:
+          name: part-${{ strategy.job-index }}
+          path: |
+            target/android-mods/*.hmod
+            target/android-mods/logs/*.log
+          if-no-files-found: error
+  pack:
+    needs: convert
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/upload-artifact/merge@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: android-mods
-          path: target/android-mods/*.hmod
-          if-no-files-found: ignore
+          pattern: part-*
+          delete-merged: true

@@ -1,0 +1,49 @@
+name: windows server
+# The dedicated server for a Windows PC, from the same source as the APK: horizon-server.exe, the headless game as
+# horizon-engine.exe, and the standard library WebAssembly mods link with (docs/hosting.md, "1. Install").
+on:
+  push:
+    branches: [windows-server]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: windows-server-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 350
+    env:
+      # The C runtime linked in, as in the official builds: no Visual C++ redistributable needed.
+      RUSTFLAGS: -C target-feature=+crt-static
+      CARGO_INCREMENTAL: '0'
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: rust
+        run: echo "version=$(tr -d '[:space:]' < tools/ci/rust-version)" >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec
+        with:
+          toolchain: ${{ steps.rust.outputs.version }}
+          components: rust-src
+          targets: wasm32-unknown-unknown
+      - run: mkdir -p server
+      - run: cargo run --locked -p cargo-horizon-mod -- wasm-std "$PWD/server/horizon-wasm-std.wasm"
+      - run: cargo build --profile fast --locked -p horizon-server -p horizon-prepare
+      - run: cargo build --profile fast --locked -p horizon-game --no-default-features --bin horizon-client
+      - run: |
+          cp target/fast/horizon-server.exe target/fast/horizon-prepare.exe server/
+          cp target/fast/horizon-client.exe server/horizon-engine.exe
+          server/horizon-server.exe version
+          server/horizon-engine.exe --help > /dev/null
+          ls -l server
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: horizon-server-windows
+          path: server/
+          if-no-files-found: error

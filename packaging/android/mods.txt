@@ -1,0 +1,23 @@
+# The mods the "android mod" workflow converts and packs: registry ids (github.com/horizon-rust/horizon-mods),
+# one or more a line. Editing this file on the android-mods branch builds the pack again.
+
+# Interface
+waila jei_hzn appleskin_hzn smart_inventory minimap_worldmap_waypoints_reworked
+
+# Everyday
+carryon tree_feller fastleafdecay rightclickharvest horizon_ultimine toolbelt coffin comforts elevatorid torchmaster
+
+# Technology
+mekanism mekanismtools mekanismgenerators powah enderio techreborn actuallyadditions quarryplus ironfurnaces computercraft
+
+# Storage
+refinedstorage functionalstorage toms_storage sophisticatedcore dimstorage
+
+# Magic
+ars_nouveau botania evilcraft occultism
+
+# Food and farming
+farmersdelight expandeddelight botanypots mysticalagriculture
+
+# Exploring
+lootr betterdungeons gliders clutter

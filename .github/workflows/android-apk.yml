@@ -6,7 +6,7 @@ name: android apk
 on:
   push:
     branches: [android-mods]
-    paths-ignore: ['**.md', 'docs/**']
+    paths-ignore: ['**.md', 'docs/**', packaging/android/mods.txt, .github/workflows/android-mod.yml, .github/workflows/windows-server.yml]
   workflow_dispatch:
     inputs:
       abi:
