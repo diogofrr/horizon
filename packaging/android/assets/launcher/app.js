@@ -959,6 +959,7 @@ function onSetup(s) {
     $('download').textContent = (permille / 10) + '%';
     let line = stage + '  ' + (permille / 10) + '%';
     if (s.bytesTotal > 0) line += '  ·  ' + (s.bytes >> 20) + ' / ' + (s.bytesTotal >> 20) + t(' МБ', ' MB');
+    if (s.error) line += '\n' + t('Повторяем попытку: ', 'Trying again: ') + friendlyError(s.error) + ' (' + s.error.slice(0, 220) + ')';
     $('progressText').textContent = line;
     paintPlay(permille);
   } else if (s.state === 'error') {

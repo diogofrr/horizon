@@ -92,24 +92,55 @@ fn sha1_file(path: &Path) -> Option<String> {
     Some(hex(&hash.finalize()))
 }
 
+/// ureq tries a host's addresses one after another, and on a network whose IPv6 goes nowhere each
+/// new connection to Mojang waited ten seconds for the IPv6 one.
+fn ipv4_first(netloc: &str) -> std::io::Result<Vec<std::net::SocketAddr>> {
+    let mut addresses: Vec<_> = std::net::ToSocketAddrs::to_socket_addrs(netloc)?.collect();
+    addresses.sort_by_key(|address| address.is_ipv6());
+    Ok(addresses)
+}
+
+/// What went wrong while the setup goes on trying ("" once it works): the screen shows it.
+fn retrying(error: &str) {
+    if !error.is_empty() {
+        log::warn!("setup, trying again: {error}");
+    }
+    set(|s| s.error = error.into());
+}
+
 fn agent() -> ureq::Agent {
     ureq::AgentBuilder::new()
+        .resolver(ipv4_first)
+        // By default ureq keeps one idle connection per host, so the other workers opened a new
+        // one for nearly every small file.
+        .max_idle_connections_per_host(THREADS)
         .timeout_connect(std::time::Duration::from_secs(20))
         .timeout_read(std::time::Duration::from_secs(60))
         .user_agent("Horizon-Android-Setup")
         .build()
 }
 
-fn get_bytes(agent: &ureq::Agent, url: &str) -> Result<Vec<u8>, String> {
-    let mut data = Vec::new();
-    agent
-        .get(url)
-        .call()
-        .map_err(|e| format!("{url}: {e}"))?
-        .into_reader()
-        .read_to_end(&mut data)
-        .map_err(|e| format!("{url}: {e}"))?;
-    Ok(data)
+/// The file at `url`, None when the server answers that it has none. Err: the network failed four times.
+fn get_bytes(agent: &ureq::Agent, url: &str) -> Result<Option<Vec<u8>>, String> {
+    let mut last = String::new();
+    for attempt in 0..4u64 {
+        std::thread::sleep(std::time::Duration::from_secs(attempt * 2));
+        let mut data = Vec::new();
+        let result = match agent.get(url).call() {
+            Ok(response) => response.into_reader().read_to_end(&mut data).map_err(|e| e.to_string()),
+            Err(ureq::Error::Status(..)) => return Ok(None),
+            Err(e) => Err(e.to_string()),
+        };
+        match result {
+            Ok(_) => {
+                retrying("");
+                return Ok(Some(data));
+            }
+            Err(e) => last = format!("{url}: {e}"),
+        }
+        retrying(&last);
+    }
+    Err(last)
 }
 
 /// Downloads `url` to `target`, resuming a `.part` file, counting bytes; checks `sha1` if given.
@@ -121,6 +152,7 @@ fn download(agent: &ureq::Agent, url: &str, target: &Path, sha1: Option<&str>) -
     let mut last = String::new();
     for attempt in 0..8u64 {
         if attempt > 0 {
+            retrying(&last);
             std::thread::sleep(std::time::Duration::from_secs((attempt * 2).min(10)));
         }
         let have = fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
@@ -200,6 +232,9 @@ fn download(agent: &ureq::Agent, url: &str, target: &Path, sha1: Option<&str>) -
             let _ = fs::remove_file(target);
             fs::rename(&part, target).map_err(|e| format!("{}: {e}", target.display()))?;
         }
+        if attempt > 0 {
+            retrying("");
+        }
         return Ok(());
     }
     Err(last)
@@ -226,19 +261,21 @@ fn version_json(agent: &ureq::Agent, lock: &Value) -> Result<Value, String> {
     // decides either way).
     for sha in &accepted {
         let url = format!("https://piston-meta.mojang.com/v1/packages/{sha}/{version}.json");
-        if let Ok(data) = get_bytes(agent, &url) {
+        if let Some(data) = get_bytes(agent, &url)? {
             if hex(&Sha1::digest(&data)) == *sha {
                 return serde_json::from_slice(&data).map_err(|e| e.to_string());
             }
         }
     }
-    let manifest: Value = serde_json::from_slice(&get_bytes(agent, MANIFEST)?).map_err(|e| e.to_string())?;
+    let missing = |url: &str| format!("{url}: Mojang does not have it");
+    let manifest = get_bytes(agent, MANIFEST)?.ok_or_else(|| missing(MANIFEST))?;
+    let manifest: Value = serde_json::from_slice(&manifest).map_err(|e| e.to_string())?;
     let entry = manifest["versions"]
         .as_array()
         .and_then(|v| v.iter().find(|v| v["id"] == version))
         .ok_or_else(|| format!("Mojang lists no {version}"))?;
     let url = entry["url"].as_str().ok_or("no url")?;
-    let data = get_bytes(agent, url)?;
+    let data = get_bytes(agent, url)?.ok_or_else(|| missing(url))?;
     if Some(hex(&Sha1::digest(&data)).as_str()) != entry["sha1"].as_str() {
         return Err(format!("{url}: SHA-1 mismatch"));
     }
@@ -520,7 +557,8 @@ extern "system" fn Java_dev_horizonlab_horizon_SetupActivity_nativeStart(
     });
 }
 
-/// "stage\tfilesDone\tfilesTotal\tbytesDone\tbytesTotal\tstate\terror", state = run/done/error/idle.
+/// "stage\tfilesDone\tfilesTotal\tbytesDone\tbytesTotal\tstate\terror", state = run/done/error/idle; with
+/// run, error is what the setup is trying again after.
 #[unsafe(no_mangle)]
 extern "system" fn Java_dev_horizonlab_horizon_SetupActivity_nativeStatus<'a>(
     env: jni::JNIEnv<'a>,
@@ -560,6 +598,13 @@ mod tests {
         fs::write(dir.join("horizon-resources.json"), format!("{{\"data_version\": {data_version}}}")).unwrap();
         fs::write(dir.join("facts.json"), "{}").unwrap();
         dir
+    }
+
+    #[test]
+    fn ipv4_addresses_come_first() {
+        let addresses = ipv4_first("localhost:443").unwrap();
+        assert!(!addresses.is_empty());
+        assert!(addresses.windows(2).all(|pair| pair[0].is_ipv4() || pair[1].is_ipv6()));
     }
 
     #[test]
