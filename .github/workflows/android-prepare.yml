@@ -1,0 +1,31 @@
+name: android prepare tool
+# horizon-prepare.exe for a Windows PC without Rust: it makes the phone's horizon-derived.zip from the player's own
+# Minecraft (docs/native-client.md, ANDROID.md "First-run download"). It never runs here: its output is Mojang's
+# data, which must not become an artifact.
+on:
+  push:
+    branches: [android-mods]
+    paths: ['crates/horizon-prepare/**', '.github/workflows/android-prepare.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: rust
+        shell: bash
+        run: echo "version=$(tr -d '[:space:]' < tools/ci/rust-version)" >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec
+        with:
+          toolchain: ${{ steps.rust.outputs.version }}
+      - run: cargo build --release --locked -p horizon-prepare
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: horizon-prepare-windows
+          path: target/release/horizon-prepare.exe
+          if-no-files-found: error
