@@ -219,7 +219,7 @@ impl GeoModels {
     /// renderer pipeline can bake and draw. Bedrock models use world-space pivots (+Y up);
     /// the conversion flips to Java Edition's part-relative frame (+Y down).
     pub fn to_layer(&self, identifier: &str) -> Option<mod_api::LayerDefinition> {
-        self.get(identifier).map(geo_model_to_layer)
+        self.get(identifier).map(|m| geo_model_to_layer(m).0)
     }
 }
 
@@ -273,20 +273,27 @@ impl GeoAnimations {
     }
 }
 
-/// Convert a [`GeoModel`] into a [`LayerDefinition`] by building a [`MeshDefinition`]
-/// from its bones. Each bone becomes a named child part under the root (or its parent bone).
-fn geo_model_to_layer(model: &horizon_assets::geo::GeoModel) -> mod_api::LayerDefinition {
+/// Per-face UV quads for a bone, pre-baked at construction time.
+struct PerFaceQuads {
+    bone: String,
+    quads: Vec<horizon_assets::geo::BakedQuad>,
+}
+
+/// Convert a [`GeoModel`] into a [`LayerDefinition`] and extract per-face UV quads.
+/// Box UV cubes go into the LayerDefinition; per-face UV cubes are returned separately
+/// as pre-baked quads keyed by bone name, to be drawn via `draw.quad()`.
+fn geo_model_to_layer(
+    model: &horizon_assets::geo::GeoModel,
+) -> (mod_api::LayerDefinition, Vec<PerFaceQuads>) {
     use horizon_assets::geo::GeoUv;
     use mod_api::{CubeDeformation, CubeListBuilder, MeshDefinition, PartId, PartPose};
 
     let mut mesh = MeshDefinition::new();
     let root = mesh.root();
+    let mut per_face_data: Vec<PerFaceQuads> = Vec::new();
 
-    // Map bone names to their PartIds for parent lookups.
     let mut bone_ids: BTreeMap<String, PartId> = BTreeMap::new();
 
-    // Process bones in order; for a bone whose parent hasn't been seen yet,
-    // attach to root.
     for bone in &model.bones {
         let parent_id = bone
             .parent
@@ -294,10 +301,6 @@ fn geo_model_to_layer(model: &horizon_assets::geo::GeoModel) -> mod_api::LayerDe
             .and_then(|p| bone_ids.get(p).copied())
             .unwrap_or(root);
 
-        // Bedrock pivot is in world space, +Y up. Java Edition's PartPose
-        // is relative to parent, +Y down. For bones under root (parent pivot
-        // [0,0,0]), the transform is: x_je = x_be, y_je = -y_be, z_je = z_be.
-        // For child bones we subtract the parent's pivot.
         let parent_pivot = bone
             .parent
             .as_ref()
@@ -309,7 +312,6 @@ fn geo_model_to_layer(model: &horizon_assets::geo::GeoModel) -> mod_api::LayerDe
         let rel_y = -(bone.pivot[1] - parent_pivot[1]);
         let rel_z = bone.pivot[2] - parent_pivot[2];
 
-        // Bedrock rotations are in degrees; Java Edition uses radians.
         let deg2rad = std::f32::consts::PI / 180.0;
         let pose = PartPose::offset_and_rotation(
             rel_x,
@@ -320,10 +322,9 @@ fn geo_model_to_layer(model: &horizon_assets::geo::GeoModel) -> mod_api::LayerDe
             bone.rotation[2] * deg2rad,
         );
 
-        // Build cubes for this bone. Each Bedrock cube's origin is in world
-        // space; convert to part-local by subtracting this bone's pivot and
-        // flipping Y.
         let mut cubes = CubeListBuilder::create();
+        let mut bone_pf_quads: Vec<horizon_assets::geo::BakedQuad> = Vec::new();
+
         for cube in &bone.cubes {
             let local_origin = [
                 cube.origin[0] - bone.pivot[0],
@@ -342,21 +343,39 @@ fn geo_model_to_layer(model: &horizon_assets::geo::GeoModel) -> mod_api::LayerDe
                         .add_box_with(local_origin, cube.size, grow);
                 }
                 GeoUv::PerFace(_) => {
-                    // Per-face UV doesn't map cleanly to Java's box UV, so we
-                    // use [0,0] and let the mod override the texture mapping.
-                    cubes = cubes
-                        .tex_offs(0, 0)
-                        .set_mirror(cube.mirror || bone.mirror)
-                        .add_box_with(local_origin, cube.size, grow);
+                    let mut raw_quads = Vec::new();
+                    horizon_assets::geo::bake_cube(
+                        cube,
+                        model.texture_width,
+                        model.texture_height,
+                        &mut raw_quads,
+                    );
+                    for q in &mut raw_quads {
+                        for vert in &mut q.vertices {
+                            vert[0] -= bone.pivot[0];
+                            vert[1] = -(vert[1] - bone.pivot[1]);
+                            vert[2] -= bone.pivot[2];
+                        }
+                        q.normal[1] = -q.normal[1];
+                    }
+                    bone_pf_quads.extend(raw_quads);
                 }
             }
+        }
+
+        if !bone_pf_quads.is_empty() {
+            per_face_data.push(PerFaceQuads {
+                bone: bone.name.clone(),
+                quads: bone_pf_quads,
+            });
         }
 
         let part_id = mesh.add_or_replace_child(parent_id, &bone.name, cubes, pose);
         bone_ids.insert(bone.name.clone(), part_id);
     }
 
-    mod_api::LayerDefinition::create(mesh, model.texture_width, model.texture_height)
+    let layer = mod_api::LayerDefinition::create(mesh, model.texture_width, model.texture_height);
+    (layer, per_face_data)
 }
 
 /// Convert a Bedrock/GeckoLib animation to Horizon's [`AnimationHolder`].
@@ -617,6 +636,28 @@ impl GeoAnimationPlayer {
         }
     }
 
+    /// Return sound effects that should fire at the current animation time.
+    pub fn pending_sounds(
+        &self,
+    ) -> impl Iterator<Item = &horizon_assets::geo_animation::SoundKeyframe> {
+        let t = self.time;
+        self.animation
+            .sound_effects
+            .iter()
+            .filter(move |s| (s.time - t).abs() < 0.05)
+    }
+
+    /// Return particle effects that should fire at the current animation time.
+    pub fn pending_particles(
+        &self,
+    ) -> impl Iterator<Item = &horizon_assets::geo_animation::ParticleKeyframe> {
+        let t = self.time;
+        self.animation
+            .particle_effects
+            .iter()
+            .filter(move |p| (p.time - t).abs() < 0.05)
+    }
+
     /// Apply the animation's current bone transforms to a `ModelPart` tree.
     /// Each bone's position, rotation, and scale keyframes are sampled at the
     /// current time, with Molang expressions evaluated using the given entity state.
@@ -781,7 +822,8 @@ pub fn entity_state_to_molang(
         is_sprinting: tag_as_bool(entity.values.get("geckolib:sprinting")).unwrap_or(false),
         ground_speed: living.map_or(0.0, |l| l.walk_animation_speed),
         modified_move_speed: living.map_or(0.0, |l| l.walk_animation_speed),
-        distance_from_camera: 0.0,
+        distance_from_camera: tag_as_f32(entity.values.get("geckolib:distance_from_camera"))
+            .unwrap_or(0.0),
     }
 }
 
@@ -833,6 +875,7 @@ fn evaluate_controller_state<'a>(
 /// this renderer bakes a fresh `ModelPart` from the stored `LayerDefinition` per frame.
 pub struct GeckoLibEntityRenderer {
     layer: mod_api::LayerDefinition,
+    per_face_quads: Vec<PerFaceQuads>,
     animations: Vec<Arc<horizon_assets::geo_animation::GeoAnimation>>,
     animations_by_name: BTreeMap<String, Arc<horizon_assets::geo_animation::GeoAnimation>>,
     controllers: Vec<Arc<horizon_assets::geo_controller::GeoAnimationController>>,
@@ -841,18 +884,15 @@ pub struct GeckoLibEntityRenderer {
 
 impl GeckoLibEntityRenderer {
     /// Create a renderer from a parsed `GeoModel` and optional animations.
-    ///
-    /// - `model`: the parsed Bedrock geometry (e.g. from `GeoModels::get()`)
-    /// - `animations`: the animations to play (all play simultaneously, as GeckoLib does)
-    /// - `sprite`: the texture sprite path (e.g. `"mymod:entity/my_mob"`)
     pub fn new(
         model: &horizon_assets::geo::GeoModel,
         animations: Vec<Arc<horizon_assets::geo_animation::GeoAnimation>>,
         sprite: String,
     ) -> Self {
-        let layer = geo_model_to_layer(model);
+        let (layer, per_face_quads) = geo_model_to_layer(model);
         Self {
             layer,
+            per_face_quads,
             animations_by_name: BTreeMap::new(),
             animations,
             controllers: Vec::new(),
@@ -868,6 +908,7 @@ impl GeckoLibEntityRenderer {
     ) -> Self {
         Self {
             layer,
+            per_face_quads: Vec::new(),
             animations_by_name: BTreeMap::new(),
             animations,
             controllers: Vec::new(),
@@ -891,6 +932,68 @@ impl GeckoLibEntityRenderer {
     ) -> Self {
         self.controllers = controllers;
         self
+    }
+}
+
+fn draw_per_face_quads(
+    root: &mod_api::ModelPart,
+    pf_data: &[PerFaceQuads],
+    sprite: &str,
+    draw: &mut dyn mod_api::BlockEntityDrawContext,
+) {
+    for entry in pf_data {
+        if let Some(bone) = find_bone(root, &entry.bone) {
+            if !bone.visible {
+                continue;
+            }
+            draw.push();
+            apply_bone_transform(bone, draw);
+            for q in &entry.quads {
+                let corners = [
+                    [q.vertices[0][0], q.vertices[0][1], q.vertices[0][2]],
+                    [q.vertices[1][0], q.vertices[1][1], q.vertices[1][2]],
+                    [q.vertices[2][0], q.vertices[2][1], q.vertices[2][2]],
+                    [q.vertices[3][0], q.vertices[3][1], q.vertices[3][2]],
+                ];
+                let uv = [
+                    q.vertices[0][3],
+                    q.vertices[0][4],
+                    q.vertices[2][3],
+                    q.vertices[2][4],
+                ];
+                draw.quad(sprite, corners, uv, 0xFF_FFFF);
+            }
+            draw.pop();
+        }
+    }
+}
+
+fn find_bone<'a>(part: &'a mod_api::ModelPart, name: &str) -> Option<&'a mod_api::ModelPart> {
+    if let Some(child) = part.get_child(name) {
+        return Some(child);
+    }
+    for (_, child) in part.children() {
+        if let Some(found) = find_bone(child, name) {
+            return Some(found);
+        }
+    }
+    None
+}
+
+fn apply_bone_transform(bone: &mod_api::ModelPart, draw: &mut dyn mod_api::BlockEntityDrawContext) {
+    let rad2deg = 180.0 / std::f32::consts::PI;
+    draw.translate([bone.x / 16.0, bone.y / 16.0, bone.z / 16.0]);
+    if bone.z_rot != 0.0 {
+        draw.rotate_about([0.0, 0.0, 1.0], bone.z_rot * rad2deg, [0.0; 3]);
+    }
+    if bone.y_rot != 0.0 {
+        draw.rotate_about([0.0, 1.0, 0.0], bone.y_rot * rad2deg, [0.0; 3]);
+    }
+    if bone.x_rot != 0.0 {
+        draw.rotate_about([1.0, 0.0, 0.0], bone.x_rot * rad2deg, [0.0; 3]);
+    }
+    if bone.x_scale != 1.0 || bone.y_scale != 1.0 || bone.z_scale != 1.0 {
+        draw.scale([bone.x_scale, bone.y_scale, bone.z_scale]);
     }
 }
 
@@ -941,6 +1044,11 @@ impl mod_api::EntityRenderer for GeckoLibEntityRenderer {
         }
 
         draw.model_part(&root, &self.sprite, 0xFF_FFFF);
+
+        // Draw per-face UV quads that couldn't go through CubeListBuilder
+        if !self.per_face_quads.is_empty() {
+            draw_per_face_quads(&root, &self.per_face_quads, &self.sprite, draw);
+        }
 
         if entity.living.is_some() {
             draw.pop();

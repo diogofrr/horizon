@@ -7,7 +7,23 @@
 //! This evaluator handles the subset needed for GeckoLib animations. Unknown queries resolve to
 //! 0.0 and can be overridden at evaluation time through a variable callback.
 
+use std::cell::Cell;
 use std::collections::HashMap;
+
+thread_local! {
+    static MOLANG_RNG: Cell<u32> = const { Cell::new(0x5EED_CAFE) };
+}
+
+fn molang_random() -> f32 {
+    MOLANG_RNG.with(|state| {
+        let mut s = state.get();
+        s ^= s << 13;
+        s ^= s >> 17;
+        s ^= s << 5;
+        state.set(s);
+        (s as f32) / (u32::MAX as f32)
+    })
+}
 
 /// A compiled Molang expression, ready for repeated evaluation.
 #[derive(Clone, Debug)]
@@ -170,7 +186,7 @@ impl MolangExpr {
                     stack.push(a + diff * t);
                 }
                 Op::MathPi => stack.push(std::f32::consts::PI),
-                Op::MathRandom => stack.push(0.5),
+                Op::MathRandom => stack.push(molang_random()),
                 Op::MathHermiteBlend => unop(&mut stack, |t| 3.0 * t * t - 2.0 * t * t * t),
                 Op::MathExp => unop(&mut stack, |v| v.exp()),
                 Op::MathLn => unop(&mut stack, |v| if v > 0.0 { v.ln() } else { 0.0 }),
@@ -197,7 +213,7 @@ impl MolangExpr {
                     if lo >= hi {
                         lo
                     } else {
-                        ((lo + hi) / 2.0).floor()
+                        (lo + molang_random() * (hi - lo + 1.0)).floor()
                     }
                 }),
                 Op::MathDieRoll => {
@@ -205,7 +221,11 @@ impl MolangExpr {
                         let hi = stack.pop().unwrap();
                         let lo = stack.pop().unwrap();
                         let count = stack.pop().unwrap();
-                        stack.push(count * (lo + hi) / 2.0);
+                        let mut sum = 0.0;
+                        for _ in 0..(count as i32).max(0) {
+                            sum += lo + molang_random() * (hi - lo);
+                        }
+                        stack.push(sum);
                     }
                 }
                 Op::MathDieRollInteger => {
@@ -213,7 +233,11 @@ impl MolangExpr {
                         let hi = stack.pop().unwrap();
                         let lo = stack.pop().unwrap();
                         let count = stack.pop().unwrap();
-                        stack.push((count * (lo + hi) / 2.0).floor());
+                        let mut sum = 0.0;
+                        for _ in 0..(count as i32).max(0) {
+                            sum += (lo + molang_random() * (hi - lo + 1.0)).floor();
+                        }
+                        stack.push(sum);
                     }
                 }
                 Op::StoreVar(_) | Op::Return => {}
@@ -312,7 +336,7 @@ impl MolangExpr {
                     stack.push(a + diff * t);
                 }
                 Op::MathPi => stack.push(std::f32::consts::PI),
-                Op::MathRandom => stack.push(0.5),
+                Op::MathRandom => stack.push(molang_random()),
                 Op::MathHermiteBlend => unop(&mut stack, |t| 3.0 * t * t - 2.0 * t * t * t),
                 Op::MathExp => unop(&mut stack, |v| v.exp()),
                 Op::MathLn => unop(&mut stack, |v| if v > 0.0 { v.ln() } else { 0.0 }),
@@ -339,7 +363,7 @@ impl MolangExpr {
                     if lo >= hi {
                         lo
                     } else {
-                        ((lo + hi) / 2.0).floor()
+                        (lo + molang_random() * (hi - lo + 1.0)).floor()
                     }
                 }),
                 Op::MathDieRoll => {
@@ -347,7 +371,11 @@ impl MolangExpr {
                         let hi = stack.pop().unwrap();
                         let lo = stack.pop().unwrap();
                         let count = stack.pop().unwrap();
-                        stack.push(count * (lo + hi) / 2.0);
+                        let mut sum = 0.0;
+                        for _ in 0..(count as i32).max(0) {
+                            sum += lo + molang_random() * (hi - lo);
+                        }
+                        stack.push(sum);
                     }
                 }
                 Op::MathDieRollInteger => {
@@ -355,7 +383,11 @@ impl MolangExpr {
                         let hi = stack.pop().unwrap();
                         let lo = stack.pop().unwrap();
                         let count = stack.pop().unwrap();
-                        stack.push((count * (lo + hi) / 2.0).floor());
+                        let mut sum = 0.0;
+                        for _ in 0..(count as i32).max(0) {
+                            sum += (lo + molang_random() * (hi - lo + 1.0)).floor();
+                        }
+                        stack.push(sum);
                     }
                 }
             }
@@ -1383,5 +1415,14 @@ mod tests {
         assert_eq!(result, 6.0);
         assert_eq!(vars["t.a"], 3.0);
         assert_eq!(vars["temp.b"], 6.0);
+    }
+
+    #[test]
+    fn math_random_returns_varying_values() {
+        let r1 = eval("math.random");
+        let r2 = eval("math.random");
+        assert!((0.0..1.0).contains(&r1));
+        assert!((0.0..1.0).contains(&r2));
+        assert_ne!(r1, r2);
     }
 }

@@ -434,7 +434,7 @@ fn bake_bone(bone: &GeoBone, tex_w: u32, tex_h: u32) -> BakedGeoBone {
     }
 }
 
-fn bake_cube(cube: &GeoCube, tex_w: u32, tex_h: u32, out: &mut Vec<BakedQuad>) {
+pub fn bake_cube(cube: &GeoCube, tex_w: u32, tex_h: u32, out: &mut Vec<BakedQuad>) {
     let [ox, oy, oz] = cube.origin;
     let [sx, sy, sz] = cube.size;
     let inflate = cube.inflate;
