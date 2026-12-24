@@ -1,0 +1,33 @@
+{
+  "type": "aoa3:infusion",
+  "base": {
+    "item": "aoa3:leggings_frame"
+  },
+  "ingredients": [
+    {
+      "item": "aoa3:legbone_fragment"
+    },
+    {
+      "item": "aoa3:legbone_fragment"
+    },
+    {
+      "tag": "c:ingots/skeletal"
+    },
+    {
+      "tag": "c:ingots/skeletal"
+    },
+    {
+      "tag": "c:ingots/skeletal"
+    },
+    {
+      "tag": "c:foods"
+    },
+    {
+      "tag": "c:foods"
+    }
+  ],
+  "result": {
+    "count": 1,
+    "id": "aoa3:skeletal_leggings"
+  }
+}

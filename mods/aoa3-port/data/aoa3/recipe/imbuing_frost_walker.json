@@ -1,0 +1,13 @@
+{
+  "type": "aoa3:imbuing",
+  "aspect_foci": [
+    "aoa3:change",
+    "aoa3:elemental"
+  ],
+  "enchantment": "minecraft:frost_walker",
+  "enchantment_level": 1,
+  "imbuing_level": 39,
+  "power_source": {
+    "item": "aoa3:shining_power_stone"
+  }
+}

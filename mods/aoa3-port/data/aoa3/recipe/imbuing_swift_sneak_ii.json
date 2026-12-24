@@ -1,0 +1,15 @@
+{
+  "type": "aoa3:imbuing",
+  "aspect_foci": [
+    "aoa3:power",
+    "aoa3:speed",
+    "aoa3:precision",
+    "aoa3:control"
+  ],
+  "enchantment": "minecraft:swift_sneak",
+  "enchantment_level": 2,
+  "imbuing_level": 42,
+  "power_source": {
+    "item": "aoa3:gleaming_power_stone"
+  }
+}

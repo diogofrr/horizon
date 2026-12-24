@@ -1,0 +1,13 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    {
+      "tag": "c:storage_blocks/shyregem"
+    }
+  ],
+  "result": {
+    "count": 9,
+    "id": "aoa3:shyregem"
+  }
+}

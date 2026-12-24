@@ -1,0 +1,13 @@
+[package]
+name = "aoa3-tests"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+aoa3 = { path = "../aoa3-port" }
+serde_json = "1"
+
+[[test]]
+name = "integration"
+path = "integration.rs"

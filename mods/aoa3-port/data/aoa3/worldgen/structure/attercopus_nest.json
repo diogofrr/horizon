@@ -1,0 +1,18 @@
+{
+  "type": "aoa3:aoa_default_structure",
+  "biomes": "#aoa3:has_structure/attercopus_nest",
+  "size": 15,
+  "spawn_overrides": {},
+  "start_height": {
+    "type": "minecraft:trapezoid",
+    "max_inclusive": {
+      "absolute": 0
+    },
+    "min_inclusive": {
+      "above_bottom": 0
+    },
+    "plateau": 5
+  },
+  "start_pool": "aoa3:precasia/attercopus_nest/starts",
+  "step": "surface_structures"
+}

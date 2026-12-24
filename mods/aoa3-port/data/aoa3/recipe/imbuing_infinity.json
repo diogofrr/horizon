@@ -1,0 +1,13 @@
+{
+  "type": "aoa3:imbuing",
+  "aspect_foci": [
+    "aoa3:resource",
+    "aoa3:magic"
+  ],
+  "enchantment": "minecraft:infinity",
+  "enchantment_level": 1,
+  "imbuing_level": 62,
+  "power_source": {
+    "item": "aoa3:gleaming_power_stone"
+  }
+}

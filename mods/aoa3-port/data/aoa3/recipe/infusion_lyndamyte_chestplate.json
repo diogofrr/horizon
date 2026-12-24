@@ -1,0 +1,36 @@
+{
+  "type": "aoa3:infusion",
+  "base": {
+    "item": "aoa3:chestplate_frame"
+  },
+  "ingredients": [
+    {
+      "tag": "c:ingots/emberstone"
+    },
+    {
+      "tag": "c:ingots/emberstone"
+    },
+    {
+      "tag": "c:ingots/emberstone"
+    },
+    {
+      "tag": "c:ingots/emberstone"
+    },
+    {
+      "tag": "c:ingots/limonite"
+    },
+    {
+      "tag": "c:ingots/limonite"
+    },
+    {
+      "tag": "c:ingots/limonite"
+    },
+    {
+      "tag": "c:ingots/limonite"
+    }
+  ],
+  "result": {
+    "count": 1,
+    "id": "aoa3:lyndamyte_chestplate"
+  }
+}

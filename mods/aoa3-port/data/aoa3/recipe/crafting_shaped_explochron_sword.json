@@ -1,0 +1,30 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "A": {
+      "tag": "c:ingots/lyon"
+    },
+    "B": {
+      "tag": "c:rods/wooden"
+    },
+    "C": {
+      "item": "aoa3:enchanted_gunpowder"
+    },
+    "D": {
+      "tag": "c:ingots/blazium"
+    },
+    "E": {
+      "tag": "c:gunpowders"
+    }
+  },
+  "pattern": [
+    "CDE",
+    " A ",
+    " B "
+  ],
+  "result": {
+    "count": 1,
+    "id": "aoa3:explochron_sword"
+  }
+}

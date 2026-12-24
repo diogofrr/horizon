@@ -1,0 +1,37 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    {
+      "tag": "c:nuggets/baronyte"
+    },
+    {
+      "tag": "c:nuggets/baronyte"
+    },
+    {
+      "tag": "c:nuggets/baronyte"
+    },
+    {
+      "tag": "c:nuggets/baronyte"
+    },
+    {
+      "tag": "c:nuggets/baronyte"
+    },
+    {
+      "tag": "c:nuggets/baronyte"
+    },
+    {
+      "tag": "c:nuggets/baronyte"
+    },
+    {
+      "tag": "c:nuggets/baronyte"
+    },
+    {
+      "tag": "c:nuggets/baronyte"
+    }
+  ],
+  "result": {
+    "count": 1,
+    "id": "aoa3:baronyte_ingot"
+  }
+}

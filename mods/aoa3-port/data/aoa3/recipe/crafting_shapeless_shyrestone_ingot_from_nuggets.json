@@ -1,0 +1,37 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    {
+      "tag": "c:nuggets/shyrestone"
+    },
+    {
+      "tag": "c:nuggets/shyrestone"
+    },
+    {
+      "tag": "c:nuggets/shyrestone"
+    },
+    {
+      "tag": "c:nuggets/shyrestone"
+    },
+    {
+      "tag": "c:nuggets/shyrestone"
+    },
+    {
+      "tag": "c:nuggets/shyrestone"
+    },
+    {
+      "tag": "c:nuggets/shyrestone"
+    },
+    {
+      "tag": "c:nuggets/shyrestone"
+    },
+    {
+      "tag": "c:nuggets/shyrestone"
+    }
+  ],
+  "result": {
+    "count": 1,
+    "id": "aoa3:shyrestone_ingot"
+  }
+}

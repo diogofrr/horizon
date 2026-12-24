@@ -1,0 +1,24 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "A": {
+      "tag": "c:ingots/shyrestone"
+    },
+    "B": {
+      "tag": "c:gems/shyregem"
+    },
+    "C": {
+      "tag": "c:rods/metal"
+    }
+  },
+  "pattern": [
+    "ABA",
+    " C ",
+    " B "
+  ],
+  "result": {
+    "count": 1,
+    "id": "aoa3:pickmax"
+  }
+}

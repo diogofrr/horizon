@@ -1,0 +1,13 @@
+{
+  "type": "aoa3:imbuing",
+  "aspect_foci": [
+    "aoa3:durability",
+    "aoa3:precision"
+  ],
+  "enchantment": "minecraft:projectile_protection",
+  "enchantment_level": 1,
+  "imbuing_level": 13,
+  "power_source": {
+    "item": "aoa3:glistening_power_stone"
+  }
+}

@@ -1,0 +1,55 @@
+{
+  "type": "minecraft:simple_block",
+  "config": {
+    "to_place": {
+      "type": "minecraft:weighted_state_provider",
+      "entries": [
+        {
+          "data": {
+            "Name": "minecraft:short_grass"
+          },
+          "weight": 7
+        },
+        {
+          "data": {
+            "Name": "minecraft:tall_grass",
+            "Properties": {
+              "half": "lower"
+            }
+          },
+          "weight": 2
+        },
+        {
+          "data": {
+            "Name": "aoa3:calab_grass"
+          },
+          "weight": 11
+        },
+        {
+          "data": {
+            "Name": "aoa3:calab_long_grass",
+            "Properties": {
+              "half": "lower"
+            }
+          },
+          "weight": 3
+        },
+        {
+          "data": {
+            "Name": "minecraft:fern"
+          },
+          "weight": 6
+        },
+        {
+          "data": {
+            "Name": "minecraft:large_fern",
+            "Properties": {
+              "half": "lower"
+            }
+          },
+          "weight": 2
+        }
+      ]
+    }
+  }
+}

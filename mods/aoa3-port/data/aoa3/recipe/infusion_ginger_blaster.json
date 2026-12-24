@@ -1,0 +1,30 @@
+{
+  "type": "aoa3:infusion",
+  "base": {
+    "item": "aoa3:shotgun_frame"
+  },
+  "ingredients": [
+    {
+      "item": "aoa3:sour_gummy"
+    },
+    {
+      "item": "aoa3:sour_gummy"
+    },
+    {
+      "item": "aoa3:spreadshot"
+    },
+    {
+      "item": "minecraft:sugar"
+    },
+    {
+      "tag": "c:ingots/iron"
+    },
+    {
+      "tag": "c:gingerbread"
+    }
+  ],
+  "result": {
+    "count": 1,
+    "id": "aoa3:ginger_blaster"
+  }
+}

@@ -1,0 +1,94 @@
+{
+  "pools": [
+    {
+      "bonus_rolls": {
+        "type": "minecraft:uniform",
+        "max": 0.0,
+        "min": 0.0
+      },
+      "entries": [
+        {
+          "type": "minecraft:item",
+          "functions": [
+            {
+              "add": false,
+              "count": {
+                "type": "minecraft:uniform",
+                "max": 3.0,
+                "min": 1.0
+              },
+              "function": "minecraft:set_count"
+            },
+            {
+              "count": {
+                "type": "minecraft:uniform",
+                "max": 1.0,
+                "min": 1.0
+              },
+              "enchantment": "minecraft:looting",
+              "function": "minecraft:enchanted_count_increase"
+            }
+          ],
+          "name": "minecraft:ink_sac"
+        }
+      ],
+      "name": "ink",
+      "rolls": 1.0
+    },
+    {
+      "bonus_rolls": {
+        "type": "minecraft:uniform",
+        "max": 0.0,
+        "min": 0.0
+      },
+      "entries": [
+        {
+          "type": "minecraft:item",
+          "functions": [
+            {
+              "add": false,
+              "count": {
+                "type": "minecraft:uniform",
+                "max": 3.0,
+                "min": 1.0
+              },
+              "function": "minecraft:set_count"
+            }
+          ],
+          "name": "minecraft:gold_nugget",
+          "weight": 80
+        },
+        {
+          "type": "minecraft:item",
+          "name": "minecraft:gold_ingot",
+          "weight": 40
+        },
+        {
+          "type": "minecraft:item",
+          "name": "aoa3:small_skill_crystal",
+          "weight": 20
+        },
+        {
+          "type": "minecraft:item",
+          "name": "aoa3:medium_skill_crystal",
+          "weight": 10
+        },
+        {
+          "type": "minecraft:item",
+          "name": "aoa3:large_skill_crystal",
+          "weight": 5
+        },
+        {
+          "type": "minecraft:item",
+          "name": "aoa3:giant_skill_crystal"
+        },
+        {
+          "type": "minecraft:item",
+          "name": "aoa3:golden_rod"
+        }
+      ],
+      "name": "extra",
+      "rolls": 1.0
+    }
+  ]
+}

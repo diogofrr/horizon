@@ -1,0 +1,37 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    {
+      "tag": "c:nuggets/emberstone"
+    },
+    {
+      "tag": "c:nuggets/emberstone"
+    },
+    {
+      "tag": "c:nuggets/emberstone"
+    },
+    {
+      "tag": "c:nuggets/emberstone"
+    },
+    {
+      "tag": "c:nuggets/emberstone"
+    },
+    {
+      "tag": "c:nuggets/emberstone"
+    },
+    {
+      "tag": "c:nuggets/emberstone"
+    },
+    {
+      "tag": "c:nuggets/emberstone"
+    },
+    {
+      "tag": "c:nuggets/emberstone"
+    }
+  ],
+  "result": {
+    "count": 1,
+    "id": "aoa3:emberstone_ingot"
+  }
+}

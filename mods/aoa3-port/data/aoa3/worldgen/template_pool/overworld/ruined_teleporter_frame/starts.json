@@ -1,0 +1,78 @@
+{
+  "elements": [
+    {
+      "element": {
+        "element_type": "minecraft:single_pool_element",
+        "location": "aoa3:overworld/ruined_teleporter_frame/ruined_teleporter_frame",
+        "processors": {
+          "processors": [
+            {
+              "integrity": 0.85,
+              "processor_type": "minecraft:block_rot"
+            },
+            {
+              "processor_type": "minecraft:rule",
+              "rules": [
+                {
+                  "input_predicate": {
+                    "block": "aoa3:carved_rune_of_direction",
+                    "predicate_type": "minecraft:random_block_match",
+                    "probability": 0.6
+                  },
+                  "location_predicate": {
+                    "predicate_type": "minecraft:always_true"
+                  },
+                  "output_state": {
+                    "Name": "aoa3:ancient_rock"
+                  }
+                },
+                {
+                  "input_predicate": {
+                    "block": "aoa3:carved_rune_of_travel",
+                    "predicate_type": "minecraft:random_block_match",
+                    "probability": 0.6
+                  },
+                  "location_predicate": {
+                    "predicate_type": "minecraft:always_true"
+                  },
+                  "output_state": {
+                    "Name": "aoa3:ancient_rock"
+                  }
+                },
+                {
+                  "input_predicate": {
+                    "block": "aoa3:carved_rune_of_space",
+                    "predicate_type": "minecraft:random_block_match",
+                    "probability": 0.6
+                  },
+                  "location_predicate": {
+                    "predicate_type": "minecraft:always_true"
+                  },
+                  "output_state": {
+                    "Name": "aoa3:ancient_rock"
+                  }
+                },
+                {
+                  "input_predicate": {
+                    "block": "aoa3:carved_rune_of_reality",
+                    "predicate_type": "minecraft:random_block_match",
+                    "probability": 0.6
+                  },
+                  "location_predicate": {
+                    "predicate_type": "minecraft:always_true"
+                  },
+                  "output_state": {
+                    "Name": "aoa3:ancient_rock"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "projection": "rigid"
+      },
+      "weight": 1
+    }
+  ],
+  "fallback": "minecraft:empty"
+}

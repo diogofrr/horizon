@@ -1,0 +1,37 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    {
+      "tag": "c:nuggets/blazium"
+    },
+    {
+      "tag": "c:nuggets/blazium"
+    },
+    {
+      "tag": "c:nuggets/blazium"
+    },
+    {
+      "tag": "c:nuggets/blazium"
+    },
+    {
+      "tag": "c:nuggets/blazium"
+    },
+    {
+      "tag": "c:nuggets/blazium"
+    },
+    {
+      "tag": "c:nuggets/blazium"
+    },
+    {
+      "tag": "c:nuggets/blazium"
+    },
+    {
+      "tag": "c:nuggets/blazium"
+    }
+  ],
+  "result": {
+    "count": 1,
+    "id": "aoa3:blazium_ingot"
+  }
+}

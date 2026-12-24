@@ -1,0 +1,30 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "A": {
+      "tag": "c:ingots/shyrestone"
+    },
+    "B": {
+      "tag": "c:rods/metal"
+    },
+    "C": {
+      "tag": "c:gems/crystallite"
+    },
+    "D": {
+      "tag": "c:gems/shyregem"
+    },
+    "E": {
+      "tag": "c:ender_pearls"
+    }
+  },
+  "pattern": [
+    "DCD",
+    "EAE",
+    " B "
+  ],
+  "result": {
+    "count": 1,
+    "id": "aoa3:shyre_staff"
+  }
+}

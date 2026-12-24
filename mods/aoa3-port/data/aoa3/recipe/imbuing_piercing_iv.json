@@ -1,0 +1,14 @@
+{
+  "type": "aoa3:imbuing",
+  "aspect_foci": [
+    "aoa3:damage",
+    "aoa3:speed",
+    "aoa3:precision"
+  ],
+  "enchantment": "minecraft:piercing",
+  "enchantment_level": 4,
+  "imbuing_level": 69,
+  "power_source": {
+    "item": "aoa3:glowing_power_stone"
+  }
+}

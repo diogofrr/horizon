@@ -1,0 +1,36 @@
+{
+  "type": "minecraft:gift",
+  "pools": [
+    {
+      "bonus_rolls": {
+        "type": "minecraft:uniform",
+        "max": 0.0,
+        "min": 0.0
+      },
+      "entries": [
+        {
+          "type": "minecraft:item",
+          "name": "aoa3:giant_skill_crystal",
+          "weight": 10
+        },
+        {
+          "type": "minecraft:item",
+          "name": "aoa3:large_skill_crystal",
+          "weight": 40
+        },
+        {
+          "type": "minecraft:item",
+          "name": "aoa3:medium_skill_crystal",
+          "weight": 130
+        },
+        {
+          "type": "minecraft:item",
+          "name": "aoa3:small_skill_crystal",
+          "weight": 280
+        }
+      ],
+      "name": "crystals",
+      "rolls": 1.0
+    }
+  ]
+}

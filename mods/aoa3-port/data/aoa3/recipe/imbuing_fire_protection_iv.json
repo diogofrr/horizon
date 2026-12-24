@@ -1,0 +1,13 @@
+{
+  "type": "aoa3:imbuing",
+  "aspect_foci": [
+    "aoa3:elemental",
+    "aoa3:durability"
+  ],
+  "enchantment": "minecraft:fire_protection",
+  "enchantment_level": 4,
+  "imbuing_level": 49,
+  "power_source": {
+    "item": "aoa3:gleaming_power_stone"
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "A": {
+      "tag": "c:ingots/shyrestone"
+    },
+    "B": {
+      "tag": "c:gems/shyregem"
+    },
+    "C": {
+      "tag": "c:rods/metal"
+    },
+    "D": {
+      "item": "minecraft:glowstone"
+    }
+  },
+  "pattern": [
+    " A ",
+    "BDB",
+    "ACA"
+  ],
+  "result": {
+    "count": 1,
+    "id": "aoa3:shyre_sword"
+  }
+}

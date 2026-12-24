@@ -1,0 +1,100 @@
+{
+  "type": "minecraft:gift",
+  "pools": [
+    {
+      "bonus_rolls": {
+        "type": "minecraft:uniform",
+        "max": 0.0,
+        "min": 0.0
+      },
+      "entries": [
+        {
+          "type": "minecraft:item",
+          "name": "minecraft:iron_ingot",
+          "weight": 75
+        },
+        {
+          "type": "minecraft:item",
+          "name": "minecraft:gold_ingot",
+          "weight": 60
+        },
+        {
+          "type": "minecraft:item",
+          "name": "minecraft:netherite_ingot",
+          "weight": 55
+        },
+        {
+          "type": "minecraft:item",
+          "name": "aoa3:limonite_ingot",
+          "weight": 80
+        },
+        {
+          "type": "minecraft:item",
+          "name": "aoa3:shyrestone_ingot",
+          "weight": 10
+        },
+        {
+          "type": "minecraft:item",
+          "name": "aoa3:varsium_ingot",
+          "weight": 50
+        },
+        {
+          "type": "minecraft:item",
+          "name": "aoa3:mystite_ingot",
+          "weight": 35
+        },
+        {
+          "type": "minecraft:item",
+          "name": "aoa3:lyon_ingot",
+          "weight": 35
+        },
+        {
+          "type": "minecraft:item",
+          "name": "aoa3:ghoulish_ingot",
+          "weight": 20
+        },
+        {
+          "type": "minecraft:item",
+          "name": "aoa3:ghastly_ingot",
+          "weight": 20
+        },
+        {
+          "type": "minecraft:item",
+          "name": "aoa3:emberstone_ingot",
+          "weight": 50
+        },
+        {
+          "type": "minecraft:item",
+          "name": "aoa3:elecanium_ingot",
+          "weight": 20
+        },
+        {
+          "type": "minecraft:item",
+          "name": "aoa3:blazium_ingot",
+          "weight": 50
+        },
+        {
+          "type": "minecraft:item",
+          "name": "aoa3:baronyte_ingot",
+          "weight": 50
+        },
+        {
+          "type": "minecraft:item",
+          "name": "aoa3:skeletal_ingot",
+          "weight": 50
+        },
+        {
+          "type": "minecraft:item",
+          "name": "aoa3:lunar_ingot",
+          "weight": 20
+        }
+      ],
+      "name": "minerals",
+      "rolls": {
+        "type": "minecraft:uniform",
+        "max": 5.0,
+        "min": 2.0
+      }
+    }
+  ]
+}

@@ -1,0 +1,37 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    {
+      "tag": "c:nuggets/mystite"
+    },
+    {
+      "tag": "c:nuggets/mystite"
+    },
+    {
+      "tag": "c:nuggets/mystite"
+    },
+    {
+      "tag": "c:nuggets/mystite"
+    },
+    {
+      "tag": "c:nuggets/mystite"
+    },
+    {
+      "tag": "c:nuggets/mystite"
+    },
+    {
+      "tag": "c:nuggets/mystite"
+    },
+    {
+      "tag": "c:nuggets/mystite"
+    },
+    {
+      "tag": "c:nuggets/mystite"
+    }
+  ],
+  "result": {
+    "count": 1,
+    "id": "aoa3:mystite_ingot"
+  }
+}

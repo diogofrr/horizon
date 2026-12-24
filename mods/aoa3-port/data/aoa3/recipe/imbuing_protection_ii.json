@@ -1,0 +1,13 @@
+{
+  "type": "aoa3:imbuing",
+  "aspect_foci": [
+    "aoa3:durability",
+    "aoa3:life"
+  ],
+  "enchantment": "minecraft:protection",
+  "enchantment_level": 2,
+  "imbuing_level": 17,
+  "power_source": {
+    "item": "aoa3:glistening_power_stone"
+  }
+}

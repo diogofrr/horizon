@@ -1,0 +1,39 @@
+{
+  "type": "minecraft:entity",
+  "pools": [
+    {
+      "bonus_rolls": {
+        "type": "minecraft:uniform",
+        "max": 0.0,
+        "min": 0.0
+      },
+      "entries": [
+        {
+          "type": "minecraft:item",
+          "functions": [
+            {
+              "function": "aoa3:grant_skill_xp",
+              "skill": "aoa3:imbuing",
+              "xp": 20.0
+            }
+          ],
+          "name": "aoa3:glistening_energy_stone",
+          "weight": 6
+        },
+        {
+          "type": "minecraft:item",
+          "functions": [
+            {
+              "function": "aoa3:grant_skill_xp",
+              "skill": "aoa3:imbuing",
+              "xp": 40.0
+            }
+          ],
+          "name": "aoa3:glistening_power_stone"
+        }
+      ],
+      "name": "stones",
+      "rolls": 1.0
+    }
+  ]
+}

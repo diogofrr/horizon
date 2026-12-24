@@ -1,0 +1,14 @@
+{
+  "type": "aoa3:imbuing",
+  "aspect_foci": [
+    "aoa3:damage",
+    "aoa3:magic",
+    "aoa3:life"
+  ],
+  "enchantment": "minecraft:smite",
+  "enchantment_level": 3,
+  "imbuing_level": 37,
+  "power_source": {
+    "item": "aoa3:shining_power_stone"
+  }
+}

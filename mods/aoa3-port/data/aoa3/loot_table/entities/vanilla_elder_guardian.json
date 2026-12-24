@@ -1,0 +1,40 @@
+{
+  "type": "minecraft:entity",
+  "pools": [
+    {
+      "bonus_rolls": {
+        "type": "minecraft:uniform",
+        "max": 0.0,
+        "min": 0.0
+      },
+      "entries": [
+        {
+          "type": "minecraft:empty",
+          "weight": 100
+        },
+        {
+          "type": "minecraft:item",
+          "name": "aoa3:biogenic_helmet",
+          "weight": 10
+        },
+        {
+          "type": "minecraft:item",
+          "name": "aoa3:biogenic_chestplate",
+          "weight": 10
+        },
+        {
+          "type": "minecraft:item",
+          "name": "aoa3:biogenic_leggings",
+          "weight": 10
+        },
+        {
+          "type": "minecraft:item",
+          "name": "aoa3:biogenic_boots",
+          "weight": 10
+        }
+      ],
+      "name": "biogenic_armour",
+      "rolls": 1.0
+    }
+  ]
+}

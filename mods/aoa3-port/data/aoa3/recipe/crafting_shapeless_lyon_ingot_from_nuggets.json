@@ -1,0 +1,37 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    {
+      "tag": "c:nuggets/lyon"
+    },
+    {
+      "tag": "c:nuggets/lyon"
+    },
+    {
+      "tag": "c:nuggets/lyon"
+    },
+    {
+      "tag": "c:nuggets/lyon"
+    },
+    {
+      "tag": "c:nuggets/lyon"
+    },
+    {
+      "tag": "c:nuggets/lyon"
+    },
+    {
+      "tag": "c:nuggets/lyon"
+    },
+    {
+      "tag": "c:nuggets/lyon"
+    },
+    {
+      "tag": "c:nuggets/lyon"
+    }
+  ],
+  "result": {
+    "count": 1,
+    "id": "aoa3:lyon_ingot"
+  }
+}

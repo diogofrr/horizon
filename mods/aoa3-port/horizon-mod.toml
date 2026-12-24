@@ -1,0 +1,28 @@
+id = "aoa3"
+name = "Advent of Ascension"
+version = "0.1.0"
+description = "A Horizon port of the Advent of Ascension mod — skills, resources, dimensions, and over 400 weapons."
+authors = ["Diogo Ferreira"]
+api = "0.2"
+side = "both"
+capabilities = ["registries"]
+
+[native]
+game = "26.3"
+horizon = "ee172b7b26ebc080a62d0914363e5e3c4de68c84"
+mixins = "4b21053b491513f3991272cca1898e39889de06c"
+
+[ported_from]
+id = "aoa3"
+version = "3.x"
+license = "Custom (All Rights Reserved)"
+url = "https://github.com/Tslat/Advent-Of-Ascension"
+
+# The original AoA jar provides textures, sounds, and other assets the mod references.
+# Run `cargo horizon-mod use-jar /path/to/aoa3.jar --take assets/aoa3` on your machine
+# to fill in the sha512. The jar's assets layer below this mod's own files.
+# [[jar]]
+# id = "aoa3"
+# version = "3.7.6"
+# sha512 = "TODO_RUN_USE_JAR_LOCALLY"
+# take = ["assets/aoa3"]

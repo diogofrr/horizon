@@ -1,0 +1,28 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    {
+      "tag": "c:shulker_boxes"
+    },
+    {
+      "item": "minecraft:nether_star"
+    },
+    {
+      "item": "aoa3:void_scales"
+    },
+    {
+      "item": "minecraft:recovery_compass"
+    },
+    {
+      "item": "minecraft:redstone_lamp"
+    },
+    {
+      "item": "aoa3:blank_realmstone"
+    }
+  ],
+  "result": {
+    "count": 1,
+    "id": "aoa3:nowhere_realmstone"
+  }
+}

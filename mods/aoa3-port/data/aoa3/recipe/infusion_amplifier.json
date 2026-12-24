@@ -1,0 +1,30 @@
+{
+  "type": "aoa3:infusion",
+  "base": {
+    "item": "aoa3:shotgun_frame"
+  },
+  "ingredients": [
+    {
+      "item": "aoa3:enchanted_gunpowder"
+    },
+    {
+      "tag": "c:ingots/shyrestone"
+    },
+    {
+      "tag": "c:ingots/shyrestone"
+    },
+    {
+      "tag": "c:ingots/iron"
+    },
+    {
+      "tag": "c:ingots/iron"
+    },
+    {
+      "tag": "c:gems/shyregem"
+    }
+  ],
+  "result": {
+    "count": 1,
+    "id": "aoa3:amplifier"
+  }
+}

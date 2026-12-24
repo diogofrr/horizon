@@ -1,0 +1,27 @@
+{
+  "type": "aoa3:infusion",
+  "base": {
+    "item": "aoa3:leggings_frame"
+  },
+  "ingredients": [
+    {
+      "tag": "c:ingots/varsium"
+    },
+    {
+      "tag": "c:ingots/varsium"
+    },
+    {
+      "tag": "c:ingots/varsium"
+    },
+    {
+      "tag": "c:ingots/blazium"
+    },
+    {
+      "tag": "c:ingots/blazium"
+    }
+  ],
+  "result": {
+    "count": 1,
+    "id": "aoa3:embrodium_leggings"
+  }
+}

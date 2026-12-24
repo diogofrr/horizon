@@ -1,0 +1,13 @@
+{
+  "type": "aoa3:imbuing",
+  "aspect_foci": [
+    "aoa3:durability",
+    "aoa3:life"
+  ],
+  "enchantment": "minecraft:protection",
+  "enchantment_level": 3,
+  "imbuing_level": 31,
+  "power_source": {
+    "item": "aoa3:blooming_power_stone"
+  }
+}

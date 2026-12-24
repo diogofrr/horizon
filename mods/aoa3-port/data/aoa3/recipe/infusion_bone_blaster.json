@@ -1,0 +1,30 @@
+{
+  "type": "aoa3:infusion",
+  "base": {
+    "item": "aoa3:blaster_frame"
+  },
+  "ingredients": [
+    {
+      "item": "aoa3:jungle_thorns"
+    },
+    {
+      "item": "aoa3:jungle_thorns"
+    },
+    {
+      "tag": "c:bones"
+    },
+    {
+      "tag": "c:ingots/skeletal"
+    },
+    {
+      "tag": "aoa3:precasian_bone"
+    },
+    {
+      "tag": "aoa3:precasian_bone"
+    }
+  ],
+  "result": {
+    "count": 1,
+    "id": "aoa3:bone_blaster"
+  }
+}

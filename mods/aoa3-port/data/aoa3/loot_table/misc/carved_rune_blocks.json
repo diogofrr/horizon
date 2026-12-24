@@ -1,0 +1,40 @@
+{
+  "type": "minecraft:chest",
+  "pools": [
+    {
+      "bonus_rolls": {
+        "type": "minecraft:uniform",
+        "max": 1.0,
+        "min": 0.0
+      },
+      "entries": [
+        {
+          "type": "minecraft:empty",
+          "weight": 150
+        },
+        {
+          "type": "minecraft:item",
+          "name": "aoa3:carved_rune_of_direction",
+          "weight": 100
+        },
+        {
+          "type": "minecraft:item",
+          "name": "aoa3:carved_rune_of_reality",
+          "weight": 100
+        },
+        {
+          "type": "minecraft:item",
+          "name": "aoa3:carved_rune_of_space",
+          "weight": 100
+        },
+        {
+          "type": "minecraft:item",
+          "name": "aoa3:carved_rune_of_travel",
+          "weight": 100
+        }
+      ],
+      "name": "carved_rune_blocks",
+      "rolls": 1.0
+    }
+  ]
+}

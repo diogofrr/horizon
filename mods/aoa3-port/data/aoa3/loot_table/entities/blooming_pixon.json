@@ -1,0 +1,39 @@
+{
+  "type": "minecraft:entity",
+  "pools": [
+    {
+      "bonus_rolls": {
+        "type": "minecraft:uniform",
+        "max": 0.0,
+        "min": 0.0
+      },
+      "entries": [
+        {
+          "type": "minecraft:item",
+          "functions": [
+            {
+              "function": "aoa3:grant_skill_xp",
+              "skill": "aoa3:imbuing",
+              "xp": 30.0
+            }
+          ],
+          "name": "aoa3:blooming_energy_stone",
+          "weight": 6
+        },
+        {
+          "type": "minecraft:item",
+          "functions": [
+            {
+              "function": "aoa3:grant_skill_xp",
+              "skill": "aoa3:imbuing",
+              "xp": 60.0
+            }
+          ],
+          "name": "aoa3:blooming_power_stone"
+        }
+      ],
+      "name": "stones",
+      "rolls": 1.0
+    }
+  ]
+}

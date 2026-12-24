@@ -1,0 +1,12 @@
+{
+  "values": [
+    {
+      "id": "aoa3:freeze",
+      "required": false
+    },
+    {
+      "id": "aoa3:mob_icebeam",
+      "required": false
+    }
+  ]
+}

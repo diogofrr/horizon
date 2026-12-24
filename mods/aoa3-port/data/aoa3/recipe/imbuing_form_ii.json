@@ -1,0 +1,13 @@
+{
+  "type": "aoa3:imbuing",
+  "aspect_foci": [
+    "aoa3:precision",
+    "aoa3:control"
+  ],
+  "enchantment": "aoa3:form",
+  "enchantment_level": 2,
+  "imbuing_level": 21,
+  "power_source": {
+    "item": "aoa3:blooming_power_stone"
+  }
+}

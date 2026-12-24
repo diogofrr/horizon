@@ -1,0 +1,14 @@
+{
+  "type": "aoa3:imbuing",
+  "aspect_foci": [
+    "aoa3:damage",
+    "aoa3:durability",
+    "aoa3:power"
+  ],
+  "enchantment": "aoa3:shell",
+  "enchantment_level": 3,
+  "imbuing_level": 42,
+  "power_source": {
+    "item": "aoa3:shining_power_stone"
+  }
+}

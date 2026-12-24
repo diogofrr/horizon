@@ -1,0 +1,37 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    {
+      "tag": "c:nuggets/limonite"
+    },
+    {
+      "tag": "c:nuggets/limonite"
+    },
+    {
+      "tag": "c:nuggets/limonite"
+    },
+    {
+      "tag": "c:nuggets/limonite"
+    },
+    {
+      "tag": "c:nuggets/limonite"
+    },
+    {
+      "tag": "c:nuggets/limonite"
+    },
+    {
+      "tag": "c:nuggets/limonite"
+    },
+    {
+      "tag": "c:nuggets/limonite"
+    },
+    {
+      "tag": "c:nuggets/limonite"
+    }
+  ],
+  "result": {
+    "count": 1,
+    "id": "aoa3:limonite_ingot"
+  }
+}

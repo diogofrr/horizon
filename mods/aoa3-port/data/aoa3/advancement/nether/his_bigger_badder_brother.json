@@ -1,0 +1,36 @@
+{
+  "parent": "aoa3:nether/demonic_visitor",
+  "criteria": {
+    "obtain_nethengeic_callstone": {
+      "conditions": {
+        "items": [
+          {
+            "items": "aoa3:nethengeic_callstone"
+          }
+        ]
+      },
+      "trigger": "minecraft:inventory_changed"
+    }
+  },
+  "display": {
+    "announce_to_chat": false,
+    "description": {
+      "color": "white",
+      "translate": "advancements.aoa3.nether.his_bigger_badder_brother.description"
+    },
+    "icon": {
+      "count": 1,
+      "id": "aoa3:nethengeic_callstone"
+    },
+    "title": {
+      "color": "dark_green",
+      "translate": "advancements.aoa3.nether.his_bigger_badder_brother.title"
+    }
+  },
+  "requirements": [
+    [
+      "obtain_nethengeic_callstone"
+    ]
+  ],
+  "sends_telemetry_event": true
+}

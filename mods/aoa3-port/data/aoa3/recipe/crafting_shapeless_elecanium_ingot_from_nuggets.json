@@ -1,0 +1,37 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    {
+      "tag": "c:nuggets/elecanium"
+    },
+    {
+      "tag": "c:nuggets/elecanium"
+    },
+    {
+      "tag": "c:nuggets/elecanium"
+    },
+    {
+      "tag": "c:nuggets/elecanium"
+    },
+    {
+      "tag": "c:nuggets/elecanium"
+    },
+    {
+      "tag": "c:nuggets/elecanium"
+    },
+    {
+      "tag": "c:nuggets/elecanium"
+    },
+    {
+      "tag": "c:nuggets/elecanium"
+    },
+    {
+      "tag": "c:nuggets/elecanium"
+    }
+  ],
+  "result": {
+    "count": 1,
+    "id": "aoa3:elecanium_ingot"
+  }
+}

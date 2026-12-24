@@ -1,0 +1,72 @@
+{
+  "type": "minecraft:gift",
+  "pools": [
+    {
+      "bonus_rolls": {
+        "type": "minecraft:uniform",
+        "max": 0.0,
+        "min": 0.0
+      },
+      "conditions": [
+        {
+          "chance": 0.2,
+          "condition": "minecraft:random_chance"
+        }
+      ],
+      "entries": [
+        {
+          "type": "minecraft:item",
+          "name": "minecraft:diamond",
+          "weight": 100
+        },
+        {
+          "type": "minecraft:item",
+          "name": "minecraft:emerald",
+          "weight": 85
+        },
+        {
+          "type": "minecraft:item",
+          "name": "minecraft:amethyst_shard",
+          "weight": 120
+        },
+        {
+          "type": "minecraft:item",
+          "name": "aoa3:jade",
+          "weight": 110
+        },
+        {
+          "type": "minecraft:item",
+          "name": "aoa3:blue_gemstones",
+          "weight": 25
+        },
+        {
+          "type": "minecraft:item",
+          "name": "aoa3:green_gemstones",
+          "weight": 25
+        },
+        {
+          "type": "minecraft:item",
+          "name": "aoa3:purple_gemstones",
+          "weight": 25
+        },
+        {
+          "type": "minecraft:item",
+          "name": "aoa3:red_gemstones",
+          "weight": 25
+        },
+        {
+          "type": "minecraft:item",
+          "name": "aoa3:white_gemstones",
+          "weight": 25
+        },
+        {
+          "type": "minecraft:item",
+          "name": "aoa3:yellow_gemstones",
+          "weight": 25
+        }
+      ],
+      "name": "main",
+      "rolls": 1.0
+    }
+  ]
+}

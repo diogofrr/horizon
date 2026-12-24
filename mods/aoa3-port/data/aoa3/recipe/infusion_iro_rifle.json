@@ -1,0 +1,27 @@
+{
+  "type": "aoa3:infusion",
+  "base": {
+    "item": "aoa3:gun_frame"
+  },
+  "ingredients": [
+    {
+      "item": "aoa3:power_core"
+    },
+    {
+      "tag": "c:ingots/varsium"
+    },
+    {
+      "tag": "c:ingots/varsium"
+    },
+    {
+      "tag": "c:ingots/lyon"
+    },
+    {
+      "tag": "c:gunpowders"
+    }
+  ],
+  "result": {
+    "count": 1,
+    "id": "aoa3:iro_rifle"
+  }
+}

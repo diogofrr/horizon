@@ -1,0 +1,37 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    {
+      "tag": "c:nuggets/skeletal"
+    },
+    {
+      "tag": "c:nuggets/skeletal"
+    },
+    {
+      "tag": "c:nuggets/skeletal"
+    },
+    {
+      "tag": "c:nuggets/skeletal"
+    },
+    {
+      "tag": "c:nuggets/skeletal"
+    },
+    {
+      "tag": "c:nuggets/skeletal"
+    },
+    {
+      "tag": "c:nuggets/skeletal"
+    },
+    {
+      "tag": "c:nuggets/skeletal"
+    },
+    {
+      "tag": "c:nuggets/skeletal"
+    }
+  ],
+  "result": {
+    "count": 1,
+    "id": "aoa3:skeletal_ingot"
+  }
+}

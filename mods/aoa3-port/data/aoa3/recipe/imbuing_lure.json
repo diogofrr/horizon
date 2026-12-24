@@ -1,0 +1,15 @@
+{
+  "type": "aoa3:imbuing",
+  "aspect_foci": [
+    "aoa3:luck",
+    "aoa3:elemental",
+    "aoa3:speed",
+    "aoa3:life"
+  ],
+  "enchantment": "minecraft:lure",
+  "enchantment_level": 1,
+  "imbuing_level": 2,
+  "power_source": {
+    "item": "aoa3:ambient_power_stone"
+  }
+}

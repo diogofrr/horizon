@@ -1,0 +1,30 @@
+{
+  "type": "minecraft:entity",
+  "pools": [
+    {
+      "bonus_rolls": {
+        "type": "minecraft:uniform",
+        "max": 0.0,
+        "min": 0.0
+      },
+      "entries": [
+        {
+          "type": "minecraft:empty",
+          "weight": 890
+        },
+        {
+          "type": "minecraft:item",
+          "name": "aoa3:copper_coin",
+          "weight": 100
+        },
+        {
+          "type": "minecraft:item",
+          "name": "aoa3:silver_coin",
+          "weight": 10
+        }
+      ],
+      "name": "coins",
+      "rolls": 1.0
+    }
+  ]
+}

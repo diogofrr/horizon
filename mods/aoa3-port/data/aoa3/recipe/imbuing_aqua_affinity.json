@@ -1,0 +1,14 @@
+{
+  "type": "aoa3:imbuing",
+  "aspect_foci": [
+    "aoa3:elemental",
+    "aoa3:control",
+    "aoa3:life"
+  ],
+  "enchantment": "minecraft:aqua_affinity",
+  "enchantment_level": 1,
+  "imbuing_level": 33,
+  "power_source": {
+    "item": "aoa3:blooming_power_stone"
+  }
+}

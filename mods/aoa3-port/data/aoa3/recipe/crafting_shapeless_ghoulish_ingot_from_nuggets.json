@@ -1,0 +1,37 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    {
+      "tag": "c:nuggets/ghoulish"
+    },
+    {
+      "tag": "c:nuggets/ghoulish"
+    },
+    {
+      "tag": "c:nuggets/ghoulish"
+    },
+    {
+      "tag": "c:nuggets/ghoulish"
+    },
+    {
+      "tag": "c:nuggets/ghoulish"
+    },
+    {
+      "tag": "c:nuggets/ghoulish"
+    },
+    {
+      "tag": "c:nuggets/ghoulish"
+    },
+    {
+      "tag": "c:nuggets/ghoulish"
+    },
+    {
+      "tag": "c:nuggets/ghoulish"
+    }
+  ],
+  "result": {
+    "count": 1,
+    "id": "aoa3:ghoulish_ingot"
+  }
+}

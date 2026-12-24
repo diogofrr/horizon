@@ -1,0 +1,56 @@
+{
+  "carvers": {},
+  "downfall": 0.0,
+  "effects": {
+    "fog_color": 14277555,
+    "mood_sound": {
+      "block_search_extent": 8,
+      "offset": 2.0,
+      "sound": "minecraft:ambient.cave",
+      "tick_delay": 6000
+    },
+    "music": {
+      "max_delay": 24000,
+      "min_delay": 12000,
+      "replace_current_music": false,
+      "sound": "minecraft:music.overworld.desert"
+    },
+    "sky_color": 9666625,
+    "water_color": 6990562,
+    "water_fog_color": 601179
+  },
+  "features": [
+    [],
+    [
+      "aoa3:dried_oasis_lake"
+    ],
+    [],
+    [],
+    [],
+    [],
+    [
+      "aoa3:varsium_ore",
+      "aoa3:baronyte_ore"
+    ],
+    [],
+    [],
+    [
+      "aoa3:barathos_shrubs",
+      "aoa3:barathos_stone_shrubs",
+      "aoa3:barathos_sand_shrubs"
+    ]
+  ],
+  "has_precipitation": false,
+  "spawn_costs": {},
+  "spawners": {
+    "ambient": [],
+    "axolotls": [],
+    "creature": [],
+    "misc": [],
+    "monster": [],
+    "underground_water_creature": [],
+    "water_ambient": [],
+    "water_creature": []
+  },
+  "temperature": 1.5
+}

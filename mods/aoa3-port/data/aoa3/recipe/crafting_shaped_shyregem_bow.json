@@ -1,0 +1,24 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "A": {
+      "tag": "c:ingots/shyrestone"
+    },
+    "B": {
+      "tag": "c:strings"
+    },
+    "C": {
+      "tag": "c:gems/shyregem"
+    }
+  },
+  "pattern": [
+    " AB",
+    "C B",
+    " AB"
+  ],
+  "result": {
+    "count": 1,
+    "id": "aoa3:shyregem_bow"
+  }
+}

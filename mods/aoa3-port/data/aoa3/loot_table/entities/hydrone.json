@@ -1,0 +1,19 @@
+{
+  "pools": [
+    {
+      "bonus_rolls": {
+        "type": "minecraft:uniform",
+        "max": 0.0,
+        "min": 0.0
+      },
+      "entries": [
+        {
+          "type": "minecraft:item",
+          "name": "aoa3:hydrone"
+        }
+      ],
+      "name": "fish",
+      "rolls": 1.0
+    }
+  ]
+}

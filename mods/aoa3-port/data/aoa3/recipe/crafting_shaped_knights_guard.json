@@ -1,0 +1,27 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "A": {
+      "tag": "c:gems/shyregem"
+    },
+    "B": {
+      "tag": "c:ingots/shyrestone"
+    },
+    "C": {
+      "tag": "c:rods/metal"
+    },
+    "D": {
+      "item": "aoa3:armour_plating"
+    }
+  },
+  "pattern": [
+    " A ",
+    "ABD",
+    "BCB"
+  ],
+  "result": {
+    "count": 1,
+    "id": "aoa3:knights_guard"
+  }
+}

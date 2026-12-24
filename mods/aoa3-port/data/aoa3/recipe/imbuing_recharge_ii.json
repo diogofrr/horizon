@@ -1,0 +1,14 @@
+{
+  "type": "aoa3:imbuing",
+  "aspect_foci": [
+    "aoa3:resource",
+    "aoa3:speed",
+    "aoa3:magic"
+  ],
+  "enchantment": "aoa3:recharge",
+  "enchantment_level": 2,
+  "imbuing_level": 39,
+  "power_source": {
+    "item": "aoa3:shining_power_stone"
+  }
+}

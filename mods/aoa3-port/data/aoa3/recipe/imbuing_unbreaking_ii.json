@@ -1,0 +1,13 @@
+{
+  "type": "aoa3:imbuing",
+  "aspect_foci": [
+    "aoa3:durability",
+    "aoa3:resource"
+  ],
+  "enchantment": "minecraft:unbreaking",
+  "enchantment_level": 2,
+  "imbuing_level": 41,
+  "power_source": {
+    "item": "aoa3:shining_power_stone"
+  }
+}

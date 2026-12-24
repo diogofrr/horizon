@@ -1,0 +1,8 @@
+{
+  "comparator_output": 15,
+  "description": {
+    "translate": "jukebox_song.aoa3.caverns"
+  },
+  "length_in_seconds": 3300.0,
+  "sound_event": "aoa3:item.music_disc.caverns"
+}
