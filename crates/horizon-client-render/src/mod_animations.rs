@@ -10,7 +10,7 @@ use mod_api::{
 };
 use serde_json::Value;
 use std::{
-    collections::{BTreeMap, btree_map::Entry},
+    collections::{btree_map::Entry, BTreeMap},
     sync::{Arc, RwLock},
 };
 
@@ -220,6 +220,56 @@ impl GeoModels {
     /// the conversion flips to Java Edition's part-relative frame (+Y down).
     pub fn to_layer(&self, identifier: &str) -> Option<mod_api::LayerDefinition> {
         self.get(identifier).map(geo_model_to_layer)
+    }
+}
+
+/// Raw GeckoLib/Bedrock animations kept for runtime Molang evaluation.
+/// Unlike [`Animations`] (which bakes Molang to constants), these retain the
+/// original [`GeoAnimation`] data so [`GeoAnimationPlayer`] can evaluate
+/// `query.*` variables per frame.
+#[derive(Clone, Debug, Default)]
+pub struct GeoAnimations(BTreeMap<Identifier, Arc<horizon_assets::geo_animation::GeoAnimation>>);
+
+impl GeoAnimations {
+    /// Load raw Bedrock animation files from `assets/<ns>/geo/animations/`.
+    pub fn load(source: &crate::resource_source::ResourceSource) -> Self {
+        let mut out = BTreeMap::new();
+        for file in source.list_under("assets", &[GEO_ANIM_FOLDER]) {
+            let Some((namespace, path)) = file
+                .strip_prefix("assets/")
+                .and_then(|rest| rest.split_once(&format!("/{GEO_ANIM_FOLDER}/")))
+            else {
+                continue;
+            };
+            let Some(path) = path.strip_suffix(".json") else {
+                continue;
+            };
+            let text = match source.read_to_string(&file) {
+                Ok(t) => t,
+                Err(e) => {
+                    log::warn!("Horizon: geo animation {file}: {e}");
+                    continue;
+                }
+            };
+            match horizon_assets::geo_animation::parse(&text) {
+                Ok(geo_file) => {
+                    for (anim_name, anim) in geo_file.animations {
+                        let anim_path = format!("{path}/{anim_name}");
+                        let Ok(id) = Identifier::from_parts(namespace, &anim_path) else {
+                            continue;
+                        };
+                        out.insert(id, Arc::new(anim));
+                    }
+                }
+                Err(e) => log::warn!("Horizon: geo animation file {file}: {e}"),
+            }
+        }
+        Self(out)
+    }
+
+    /// Look up a raw animation by its id, for use with [`GeoAnimationPlayer`].
+    pub fn get(&self, id: &Identifier) -> Option<Arc<horizon_assets::geo_animation::GeoAnimation>> {
+        self.0.get(id).cloned()
     }
 }
 
@@ -524,6 +574,106 @@ fn keyframe_of(
         post: value,
         interpolation,
     })
+}
+
+/// Runtime animation player for GeckoLib/Bedrock animations that evaluates Molang
+/// expressions per-frame with entity state. Unlike the static `AnimationHolder` path
+/// (which bakes Molang to constants at load time), this player keeps the raw
+/// [`GeoAnimation`] and resolves `query.*` variables from an [`EntityMolangState`]
+/// each frame.
+pub struct GeoAnimationPlayer {
+    animation: Arc<horizon_assets::geo_animation::GeoAnimation>,
+    time: f32,
+    playing: bool,
+}
+
+impl GeoAnimationPlayer {
+    pub fn new(animation: Arc<horizon_assets::geo_animation::GeoAnimation>) -> Self {
+        Self {
+            animation,
+            time: 0.0,
+            playing: true,
+        }
+    }
+
+    pub fn tick(&mut self, dt: f32) {
+        if !self.playing {
+            return;
+        }
+        self.time += dt;
+        let len = self.animation.animation_length;
+        if len > 0.0 {
+            match self.animation.loop_mode {
+                horizon_assets::geo_animation::LoopMode::Loop => self.time %= len,
+                horizon_assets::geo_animation::LoopMode::Once if self.time >= len => {
+                    self.time = len;
+                    self.playing = false;
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// Apply the animation's current bone transforms to a `ModelPart` tree.
+    /// Each bone's position, rotation, and scale keyframes are sampled at the
+    /// current time, with Molang expressions evaluated using the given entity state.
+    pub fn apply(
+        &self,
+        root: &mut mod_api::ModelPart,
+        entity_state: &horizon_assets::molang::EntityMolangState,
+    ) {
+        let vars = horizon_assets::molang::entity_vars(entity_state);
+        for (bone_name, bone_anim) in &self.animation.bones {
+            let Some(part) = root.get_child_mut(bone_name) else {
+                continue;
+            };
+            if !bone_anim.position.is_empty() {
+                let pos = sample_channel(&bone_anim.position, self.time, &vars);
+                part.offset_pos([pos[0], -pos[1], pos[2]]);
+            }
+            if !bone_anim.rotation.is_empty() {
+                let rot = sample_channel(&bone_anim.rotation, self.time, &vars);
+                part.offset_rotation(rot.map(|d| d * 0.017_453_292));
+            }
+            if !bone_anim.scale.is_empty() {
+                let sc = sample_channel(&bone_anim.scale, self.time, &vars);
+                part.offset_scale(sc.map(|d| d - 1.0));
+            }
+        }
+    }
+}
+
+/// Linearly interpolate between two GeckoLib bone keyframes at time `t`.
+fn sample_channel(
+    keyframes: &[horizon_assets::geo_animation::BoneKeyframe],
+    time: f32,
+    vars: &horizon_assets::molang::VarProvider,
+) -> [f32; 3] {
+    if keyframes.is_empty() {
+        return [0.0; 3];
+    }
+    if keyframes.len() == 1 || time <= keyframes[0].time {
+        return keyframes[0].value.eval(vars);
+    }
+    let last = keyframes.len() - 1;
+    if time >= keyframes[last].time {
+        return keyframes[last].value.eval(vars);
+    }
+    let next_idx = keyframes
+        .iter()
+        .position(|kf| kf.time > time)
+        .unwrap_or(last);
+    let prev_idx = next_idx.saturating_sub(1);
+    let prev = &keyframes[prev_idx];
+    let next = &keyframes[next_idx];
+    let alpha = if next.time > prev.time {
+        (time - prev.time) / (next.time - prev.time)
+    } else {
+        0.0
+    };
+    let a = prev.value.eval(vars);
+    let b = next.value.eval(vars);
+    std::array::from_fn(|i| a[i] + (b[i] - a[i]) * alpha)
 }
 
 #[cfg(test)]

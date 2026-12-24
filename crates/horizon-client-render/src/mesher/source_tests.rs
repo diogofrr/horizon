@@ -108,6 +108,7 @@ pub(crate) fn fixture() -> (Scratch, Assets, RenderAssets, MeshTables, Biomes) {
         lightmaps: None,
         mod_animations: Default::default(),
         geo_models: Default::default(),
+        geo_animations: Default::default(),
         mod_pipelines: Default::default(),
         generation: 1,
     };
@@ -574,6 +575,7 @@ fn smooth_lighting_compact_ao_and_precomputed_cull_match_fallback_byte_for_byte(
         lightmaps: None,
         mod_animations: Default::default(),
         geo_models: Default::default(),
+        geo_animations: Default::default(),
         mod_pipelines: Default::default(),
         generation: 1,
     };
@@ -947,6 +949,7 @@ fn models_mut_face_cull_direction_edit_refreshes_mesher_culling() {
         lightmaps: None,
         mod_animations: Default::default(),
         geo_models: Default::default(),
+        geo_animations: Default::default(),
         mod_pipelines: Default::default(),
         generation: 1,
     };
@@ -1253,6 +1256,7 @@ fn hidden_row_bypass_preserves_geometry_block_entities_and_lights() {
         lightmaps: None,
         mod_animations: Default::default(),
         geo_models: Default::default(),
+        geo_animations: Default::default(),
         mod_pipelines: Default::default(),
         generation: 1,
     };

@@ -152,6 +152,69 @@ impl MolangExpr {
     }
 }
 
+/// Entity state snapshot for populating Molang `query.*` variables at render time.
+///
+/// GeckoLib animations use queries like `query.anim_time`, `query.life_time`,
+/// `query.head_x_rot`, `query.body_y_rot`, `query.is_baby`, etc.
+/// Build one from entity render state each frame and call [`entity_vars`] to get a
+/// [`VarProvider`] the Molang evaluator can use.
+#[derive(Clone, Debug, Default)]
+pub struct EntityMolangState {
+    pub anim_time: f32,
+    pub life_time: f32,
+    pub head_x_rot: f32,
+    pub head_y_rot: f32,
+    pub body_x_rot: f32,
+    pub body_y_rot: f32,
+    pub yaw: f32,
+    pub pitch: f32,
+    pub walk_position: f32,
+    pub walk_speed: f32,
+    pub scale: f32,
+    pub age_scale: f32,
+    pub health: f32,
+    pub max_health: f32,
+    pub is_baby: bool,
+    pub is_in_water: bool,
+    pub is_on_ground: bool,
+    pub death_time: f32,
+    pub partial_tick: f32,
+}
+
+/// Build a [`VarProvider`] from entity state for Molang evaluation.
+pub fn entity_vars(state: &EntityMolangState) -> VarProvider {
+    let mut vars = VarProvider::new();
+    vars.insert("query.anim_time".into(), state.anim_time);
+    vars.insert("query.life_time".into(), state.life_time);
+    vars.insert("query.head_x_rot".into(), state.head_x_rot);
+    vars.insert("query.head_y_rot".into(), state.head_y_rot);
+    vars.insert("query.body_x_rot".into(), state.body_x_rot);
+    vars.insert("query.body_y_rot".into(), state.body_y_rot);
+    vars.insert("query.yaw".into(), state.yaw);
+    vars.insert("query.pitch".into(), state.pitch);
+    vars.insert("query.walk_position".into(), state.walk_position);
+    vars.insert("query.walk_speed".into(), state.walk_speed);
+    vars.insert("query.scale".into(), state.scale);
+    vars.insert("query.age_scale".into(), state.age_scale);
+    vars.insert("query.health".into(), state.health);
+    vars.insert("query.max_health".into(), state.max_health);
+    vars.insert(
+        "query.is_baby".into(),
+        if state.is_baby { 1.0 } else { 0.0 },
+    );
+    vars.insert(
+        "query.is_in_water".into(),
+        if state.is_in_water { 1.0 } else { 0.0 },
+    );
+    vars.insert(
+        "query.is_on_ground".into(),
+        if state.is_on_ground { 1.0 } else { 0.0 },
+    );
+    vars.insert("query.death_time".into(), state.death_time);
+    vars.insert("query.partial_tick".into(), state.partial_tick);
+    vars
+}
+
 fn binop(stack: &mut Vec<f32>, f: impl FnOnce(f32, f32) -> f32) {
     let b = stack.pop().unwrap_or(0.0);
     let a = stack.pop().unwrap_or(0.0);
@@ -821,5 +884,27 @@ mod tests {
         assert_eq!(eval_with(expr, &[("query.anim_time", 0.3)]), 0.0);
         let result = eval_with(expr, &[("query.anim_time", 1.0)]);
         assert!((result - (180.0f32 * std::f32::consts::PI / 180.0).sin()).abs() < 0.001);
+    }
+
+    #[test]
+    fn entity_vars_populates_queries() {
+        let state = EntityMolangState {
+            anim_time: 2.5,
+            life_time: 100.0,
+            head_x_rot: -15.0,
+            is_baby: true,
+            scale: 0.5,
+            ..Default::default()
+        };
+        let vars = entity_vars(&state);
+        assert_eq!(vars["query.anim_time"], 2.5);
+        assert_eq!(vars["query.life_time"], 100.0);
+        assert_eq!(vars["query.head_x_rot"], -15.0);
+        assert_eq!(vars["query.is_baby"], 1.0);
+        assert_eq!(vars["query.scale"], 0.5);
+        assert_eq!(vars["query.is_in_water"], 0.0);
+
+        let expr = MolangExpr::parse("query.is_baby ? query.scale * 2 : query.scale").unwrap();
+        assert_eq!(expr.eval(&vars), 1.0);
     }
 }
