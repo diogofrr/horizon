@@ -1,0 +1,773 @@
+//! Minimal Molang expression evaluator for Bedrock/GeckoLib animation keyframes.
+//!
+//! Molang is a simple expression language used in Bedrock Edition resource and behaviour packs.
+//! GeckoLib uses a subset for animation keyframe values: math operators, `query.*` variables,
+//! `math.*` functions, and ternary conditionals.
+//!
+//! This evaluator handles the subset needed for GeckoLib animations. Unknown queries resolve to
+//! 0.0 and can be overridden at evaluation time through a variable callback.
+
+use std::collections::HashMap;
+
+/// A compiled Molang expression, ready for repeated evaluation.
+#[derive(Clone, Debug)]
+pub struct MolangExpr {
+    ops: Vec<Op>,
+}
+
+#[derive(Clone, Debug)]
+enum Op {
+    Push(f32),
+    LoadVar(String),
+    Add,
+    Sub,
+    Mul,
+    Div,
+    Neg,
+    Mod,
+    Pow,
+    Eq,
+    Ne,
+    Lt,
+    Le,
+    Gt,
+    Ge,
+    And,
+    Or,
+    Not,
+    Ternary,
+    MathSin,
+    MathCos,
+    MathAbs,
+    MathFloor,
+    MathCeil,
+    MathRound,
+    MathSqrt,
+    MathMin,
+    MathMax,
+    MathClamp,
+    MathLerp,
+    MathPi,
+    MathRandom,
+    MathHermiteBlend,
+}
+
+/// Variable provider for Molang evaluation: maps `query.*` and `variable.*` names to values.
+pub type VarProvider = HashMap<String, f32>;
+
+impl MolangExpr {
+    /// Parse a Molang expression string.
+    pub fn parse(input: &str) -> Result<Self, String> {
+        let tokens = tokenize(input)?;
+        let mut parser = Parser {
+            tokens: &tokens,
+            pos: 0,
+        };
+        let ops = parser.parse_expr()?;
+        Ok(Self { ops })
+    }
+
+    /// Evaluate the expression with the given variable values.
+    pub fn eval(&self, vars: &VarProvider) -> f32 {
+        let mut stack: Vec<f32> = Vec::with_capacity(16);
+        for op in &self.ops {
+            match op {
+                Op::Push(v) => stack.push(*v),
+                Op::LoadVar(name) => stack.push(vars.get(name).copied().unwrap_or(0.0)),
+                Op::Add => binop(&mut stack, |a, b| a + b),
+                Op::Sub => binop(&mut stack, |a, b| a - b),
+                Op::Mul => binop(&mut stack, |a, b| a * b),
+                Op::Div => binop(&mut stack, |a, b| if b != 0.0 { a / b } else { 0.0 }),
+                Op::Neg => {
+                    if let Some(v) = stack.last_mut() {
+                        *v = -*v;
+                    }
+                }
+                Op::Mod => binop(&mut stack, |a, b| if b != 0.0 { a % b } else { 0.0 }),
+                Op::Pow => binop(&mut stack, |a, b| a.powf(b)),
+                Op::Eq => binop(&mut stack, |a, b| if (a - b).abs() < 1e-7 { 1.0 } else { 0.0 }),
+                Op::Ne => binop(&mut stack, |a, b| if (a - b).abs() >= 1e-7 { 1.0 } else { 0.0 }),
+                Op::Lt => binop(&mut stack, |a, b| if a < b { 1.0 } else { 0.0 }),
+                Op::Le => binop(&mut stack, |a, b| if a <= b { 1.0 } else { 0.0 }),
+                Op::Gt => binop(&mut stack, |a, b| if a > b { 1.0 } else { 0.0 }),
+                Op::Ge => binop(&mut stack, |a, b| if a >= b { 1.0 } else { 0.0 }),
+                Op::And => binop(&mut stack, |a, b| if a != 0.0 && b != 0.0 { 1.0 } else { 0.0 }),
+                Op::Or => binop(&mut stack, |a, b| if a != 0.0 || b != 0.0 { 1.0 } else { 0.0 }),
+                Op::Not => {
+                    if let Some(v) = stack.last_mut() {
+                        *v = if *v == 0.0 { 1.0 } else { 0.0 };
+                    }
+                }
+                Op::Ternary => {
+                    let else_v = stack.pop().unwrap_or(0.0);
+                    let then_v = stack.pop().unwrap_or(0.0);
+                    let cond = stack.pop().unwrap_or(0.0);
+                    stack.push(if cond != 0.0 { then_v } else { else_v });
+                }
+                Op::MathSin => unop(&mut stack, |v| (v * std::f32::consts::PI / 180.0).sin()),
+                Op::MathCos => unop(&mut stack, |v| (v * std::f32::consts::PI / 180.0).cos()),
+                Op::MathAbs => unop(&mut stack, |v| v.abs()),
+                Op::MathFloor => unop(&mut stack, |v| v.floor()),
+                Op::MathCeil => unop(&mut stack, |v| v.ceil()),
+                Op::MathRound => unop(&mut stack, |v| v.round()),
+                Op::MathSqrt => unop(&mut stack, |v| v.sqrt()),
+                Op::MathMin => binop(&mut stack, |a, b| a.min(b)),
+                Op::MathMax => binop(&mut stack, |a, b| a.max(b)),
+                Op::MathClamp => {
+                    let max = stack.pop().unwrap_or(0.0);
+                    let min = stack.pop().unwrap_or(0.0);
+                    let val = stack.pop().unwrap_or(0.0);
+                    stack.push(val.clamp(min, max));
+                }
+                Op::MathLerp => {
+                    let t = stack.pop().unwrap_or(0.0);
+                    let b = stack.pop().unwrap_or(0.0);
+                    let a = stack.pop().unwrap_or(0.0);
+                    stack.push(a + (b - a) * t);
+                }
+                Op::MathPi => stack.push(std::f32::consts::PI),
+                Op::MathRandom => stack.push(0.5),
+                Op::MathHermiteBlend => unop(&mut stack, |t| 3.0 * t * t - 2.0 * t * t * t),
+            }
+        }
+        stack.pop().unwrap_or(0.0)
+    }
+
+    /// Evaluate with no variables (all queries return 0).
+    pub fn eval_default(&self) -> f32 {
+        static EMPTY: std::sync::LazyLock<VarProvider> =
+            std::sync::LazyLock::new(HashMap::new);
+        self.eval(&EMPTY)
+    }
+}
+
+fn binop(stack: &mut Vec<f32>, f: impl FnOnce(f32, f32) -> f32) {
+    let b = stack.pop().unwrap_or(0.0);
+    let a = stack.pop().unwrap_or(0.0);
+    stack.push(f(a, b));
+}
+
+fn unop(stack: &mut Vec<f32>, f: impl FnOnce(f32) -> f32) {
+    if let Some(v) = stack.last_mut() {
+        *v = f(*v);
+    }
+}
+
+// --- Tokenizer ---
+
+#[derive(Clone, Debug, PartialEq)]
+enum Token {
+    Num(f32),
+    Ident(String),
+    Plus,
+    Minus,
+    Star,
+    Slash,
+    Percent,
+    Caret,
+    LParen,
+    RParen,
+    Comma,
+    Question,
+    Colon,
+    Eq,
+    Ne,
+    Lt,
+    Le,
+    Gt,
+    Ge,
+    And,
+    Or,
+    Not,
+    Dot,
+}
+
+fn tokenize(input: &str) -> Result<Vec<Token>, String> {
+    let mut tokens = Vec::new();
+    let chars: Vec<char> = input.chars().collect();
+    let mut i = 0;
+
+    while i < chars.len() {
+        match chars[i] {
+            ' ' | '\t' | '\n' | '\r' | ';' => i += 1,
+            '+' => { tokens.push(Token::Plus); i += 1; }
+            '-' => { tokens.push(Token::Minus); i += 1; }
+            '*' => {
+                if i + 1 < chars.len() && chars[i + 1] == '*' {
+                    tokens.push(Token::Caret);
+                    i += 2;
+                } else {
+                    tokens.push(Token::Star);
+                    i += 1;
+                }
+            }
+            '/' => { tokens.push(Token::Slash); i += 1; }
+            '%' => { tokens.push(Token::Percent); i += 1; }
+            '^' => { tokens.push(Token::Caret); i += 1; }
+            '(' => { tokens.push(Token::LParen); i += 1; }
+            ')' => { tokens.push(Token::RParen); i += 1; }
+            ',' => { tokens.push(Token::Comma); i += 1; }
+            '?' => {
+                if i + 1 < chars.len() && chars[i + 1] == '?' {
+                    tokens.push(Token::Or);
+                    i += 2;
+                } else {
+                    tokens.push(Token::Question);
+                    i += 1;
+                }
+            }
+            ':' => { tokens.push(Token::Colon); i += 1; }
+            '.' => { tokens.push(Token::Dot); i += 1; }
+            '=' => {
+                if i + 1 < chars.len() && chars[i + 1] == '=' {
+                    tokens.push(Token::Eq);
+                    i += 2;
+                } else {
+                    tokens.push(Token::Eq);
+                    i += 1;
+                }
+            }
+            '!' => {
+                if i + 1 < chars.len() && chars[i + 1] == '=' {
+                    tokens.push(Token::Ne);
+                    i += 2;
+                } else {
+                    tokens.push(Token::Not);
+                    i += 1;
+                }
+            }
+            '<' => {
+                if i + 1 < chars.len() && chars[i + 1] == '=' {
+                    tokens.push(Token::Le);
+                    i += 2;
+                } else {
+                    tokens.push(Token::Lt);
+                    i += 1;
+                }
+            }
+            '>' => {
+                if i + 1 < chars.len() && chars[i + 1] == '=' {
+                    tokens.push(Token::Ge);
+                    i += 2;
+                } else {
+                    tokens.push(Token::Gt);
+                    i += 1;
+                }
+            }
+            '&' => {
+                if i + 1 < chars.len() && chars[i + 1] == '&' {
+                    tokens.push(Token::And);
+                    i += 2;
+                } else {
+                    tokens.push(Token::And);
+                    i += 1;
+                }
+            }
+            '|' => {
+                if i + 1 < chars.len() && chars[i + 1] == '|' {
+                    tokens.push(Token::Or);
+                    i += 2;
+                } else {
+                    tokens.push(Token::Or);
+                    i += 1;
+                }
+            }
+            c if c.is_ascii_digit() => {
+                let start = i;
+                while i < chars.len() && (chars[i].is_ascii_digit() || chars[i] == '.') {
+                    i += 1;
+                }
+                let s: String = chars[start..i].iter().collect();
+                tokens.push(Token::Num(s.parse().map_err(|_| format!("bad number: {s}"))?));
+            }
+            c if c.is_ascii_alphabetic() || c == '_' => {
+                let start = i;
+                while i < chars.len() && (chars[i].is_ascii_alphanumeric() || chars[i] == '_') {
+                    i += 1;
+                }
+                let s: String = chars[start..i].iter().collect();
+                tokens.push(Token::Ident(s));
+            }
+            '\'' => {
+                // String literal — skip until closing quote, treat as 0
+                i += 1;
+                while i < chars.len() && chars[i] != '\'' {
+                    i += 1;
+                }
+                if i < chars.len() { i += 1; }
+                tokens.push(Token::Num(0.0));
+            }
+            c => return Err(format!("unexpected char: {c}")),
+        }
+    }
+    Ok(tokens)
+}
+
+// --- Parser (recursive descent) ---
+
+struct Parser<'a> {
+    tokens: &'a [Token],
+    pos: usize,
+}
+
+impl<'a> Parser<'a> {
+    fn peek(&self) -> Option<&Token> {
+        self.tokens.get(self.pos)
+    }
+
+    fn advance(&mut self) -> Option<&Token> {
+        let tok = self.tokens.get(self.pos);
+        if tok.is_some() { self.pos += 1; }
+        tok
+    }
+
+    fn expect(&mut self, expected: &Token) -> Result<(), String> {
+        match self.advance() {
+            Some(tok) if tok == expected => Ok(()),
+            other => Err(format!("expected {expected:?}, got {other:?}")),
+        }
+    }
+
+    fn parse_expr(&mut self) -> Result<Vec<Op>, String> {
+        self.parse_ternary()
+    }
+
+    fn parse_ternary(&mut self) -> Result<Vec<Op>, String> {
+        let mut ops = self.parse_or()?;
+        if self.peek() == Some(&Token::Question) {
+            self.advance();
+            let then_ops = self.parse_or()?;
+            self.expect(&Token::Colon)?;
+            let else_ops = self.parse_or()?;
+            ops.extend(then_ops);
+            ops.extend(else_ops);
+            ops.push(Op::Ternary);
+        }
+        Ok(ops)
+    }
+
+    fn parse_or(&mut self) -> Result<Vec<Op>, String> {
+        let mut ops = self.parse_and()?;
+        while self.peek() == Some(&Token::Or) {
+            self.advance();
+            let right = self.parse_and()?;
+            ops.extend(right);
+            ops.push(Op::Or);
+        }
+        Ok(ops)
+    }
+
+    fn parse_and(&mut self) -> Result<Vec<Op>, String> {
+        let mut ops = self.parse_comparison()?;
+        while self.peek() == Some(&Token::And) {
+            self.advance();
+            let right = self.parse_comparison()?;
+            ops.extend(right);
+            ops.push(Op::And);
+        }
+        Ok(ops)
+    }
+
+    fn parse_comparison(&mut self) -> Result<Vec<Op>, String> {
+        let mut ops = self.parse_add()?;
+        loop {
+            let op = match self.peek() {
+                Some(Token::Eq) => Op::Eq,
+                Some(Token::Ne) => Op::Ne,
+                Some(Token::Lt) => Op::Lt,
+                Some(Token::Le) => Op::Le,
+                Some(Token::Gt) => Op::Gt,
+                Some(Token::Ge) => Op::Ge,
+                _ => break,
+            };
+            self.advance();
+            let right = self.parse_add()?;
+            ops.extend(right);
+            ops.push(op);
+        }
+        Ok(ops)
+    }
+
+    fn parse_add(&mut self) -> Result<Vec<Op>, String> {
+        let mut ops = self.parse_mul()?;
+        loop {
+            match self.peek() {
+                Some(Token::Plus) => {
+                    self.advance();
+                    let right = self.parse_mul()?;
+                    ops.extend(right);
+                    ops.push(Op::Add);
+                }
+                Some(Token::Minus) => {
+                    self.advance();
+                    let right = self.parse_mul()?;
+                    ops.extend(right);
+                    ops.push(Op::Sub);
+                }
+                _ => break,
+            }
+        }
+        Ok(ops)
+    }
+
+    fn parse_mul(&mut self) -> Result<Vec<Op>, String> {
+        let mut ops = self.parse_pow()?;
+        loop {
+            match self.peek() {
+                Some(Token::Star) => {
+                    self.advance();
+                    let right = self.parse_pow()?;
+                    ops.extend(right);
+                    ops.push(Op::Mul);
+                }
+                Some(Token::Slash) => {
+                    self.advance();
+                    let right = self.parse_pow()?;
+                    ops.extend(right);
+                    ops.push(Op::Div);
+                }
+                Some(Token::Percent) => {
+                    self.advance();
+                    let right = self.parse_pow()?;
+                    ops.extend(right);
+                    ops.push(Op::Mod);
+                }
+                _ => break,
+            }
+        }
+        Ok(ops)
+    }
+
+    fn parse_pow(&mut self) -> Result<Vec<Op>, String> {
+        let mut ops = self.parse_unary()?;
+        if self.peek() == Some(&Token::Caret) {
+            self.advance();
+            let right = self.parse_unary()?;
+            ops.extend(right);
+            ops.push(Op::Pow);
+        }
+        Ok(ops)
+    }
+
+    fn parse_unary(&mut self) -> Result<Vec<Op>, String> {
+        match self.peek() {
+            Some(Token::Minus) => {
+                self.advance();
+                let mut ops = self.parse_primary()?;
+                ops.push(Op::Neg);
+                Ok(ops)
+            }
+            Some(Token::Not) => {
+                self.advance();
+                let mut ops = self.parse_primary()?;
+                ops.push(Op::Not);
+                Ok(ops)
+            }
+            _ => self.parse_primary(),
+        }
+    }
+
+    fn parse_primary(&mut self) -> Result<Vec<Op>, String> {
+        match self.peek().cloned() {
+            Some(Token::Num(n)) => {
+                self.advance();
+                Ok(vec![Op::Push(n)])
+            }
+            Some(Token::LParen) => {
+                self.advance();
+                let ops = self.parse_expr()?;
+                self.expect(&Token::RParen)?;
+                Ok(ops)
+            }
+            Some(Token::Ident(name)) => {
+                self.advance();
+                self.parse_ident(name)
+            }
+            other => Err(format!("unexpected token: {other:?}")),
+        }
+    }
+
+    fn parse_ident(&mut self, name: String) -> Result<Vec<Op>, String> {
+        // Collect dotted path: `query.anim_time`, `math.sin`, `variable.foo`
+        let mut full = name;
+        while self.peek() == Some(&Token::Dot) {
+            self.advance();
+            match self.advance() {
+                Some(Token::Ident(part)) => {
+                    full.push('.');
+                    full.push_str(part);
+                }
+                other => return Err(format!("expected identifier after dot, got {other:?}")),
+            }
+        }
+
+        let lower = full.to_ascii_lowercase();
+
+        // math.* functions
+        if lower.starts_with("math.") {
+            return self.parse_math_call(&lower);
+        }
+
+        // Check if it's a function call (has parens)
+        if self.peek() == Some(&Token::LParen) {
+            // Unknown function call; evaluate args, discard, return 0
+            self.advance();
+            while self.peek() != Some(&Token::RParen) && self.peek().is_some() {
+                self.parse_expr()?;
+                if self.peek() == Some(&Token::Comma) {
+                    self.advance();
+                }
+            }
+            if self.peek() == Some(&Token::RParen) {
+                self.advance();
+            }
+            return Ok(vec![Op::Push(0.0)]);
+        }
+
+        // Variable reference: query.*, variable.*, temp.*, etc.
+        Ok(vec![Op::LoadVar(lower)])
+    }
+
+    fn parse_math_call(&mut self, name: &str) -> Result<Vec<Op>, String> {
+        match name {
+            "math.pi" => return Ok(vec![Op::MathPi]),
+            "math.random" => {
+                // math.random(min, max) or math.random()
+                if self.peek() == Some(&Token::LParen) {
+                    self.advance();
+                    if self.peek() != Some(&Token::RParen) {
+                        self.parse_expr()?;
+                        if self.peek() == Some(&Token::Comma) {
+                            self.advance();
+                            self.parse_expr()?;
+                        }
+                    }
+                    self.expect(&Token::RParen)?;
+                }
+                return Ok(vec![Op::MathRandom]);
+            }
+            _ => {}
+        }
+
+        // All other math.* functions require parens
+        self.expect(&Token::LParen)?;
+
+        match name {
+            "math.sin" => {
+                let ops = self.parse_1_arg()?;
+                let mut result = ops;
+                result.push(Op::MathSin);
+                Ok(result)
+            }
+            "math.cos" => {
+                let ops = self.parse_1_arg()?;
+                let mut result = ops;
+                result.push(Op::MathCos);
+                Ok(result)
+            }
+            "math.abs" => {
+                let ops = self.parse_1_arg()?;
+                let mut result = ops;
+                result.push(Op::MathAbs);
+                Ok(result)
+            }
+            "math.floor" => {
+                let ops = self.parse_1_arg()?;
+                let mut result = ops;
+                result.push(Op::MathFloor);
+                Ok(result)
+            }
+            "math.ceil" => {
+                let ops = self.parse_1_arg()?;
+                let mut result = ops;
+                result.push(Op::MathCeil);
+                Ok(result)
+            }
+            "math.round" => {
+                let ops = self.parse_1_arg()?;
+                let mut result = ops;
+                result.push(Op::MathRound);
+                Ok(result)
+            }
+            "math.sqrt" => {
+                let ops = self.parse_1_arg()?;
+                let mut result = ops;
+                result.push(Op::MathSqrt);
+                Ok(result)
+            }
+            "math.hermite_blend" => {
+                let ops = self.parse_1_arg()?;
+                let mut result = ops;
+                result.push(Op::MathHermiteBlend);
+                Ok(result)
+            }
+            "math.min" => {
+                let (a, b) = self.parse_2_args()?;
+                let mut result = a;
+                result.extend(b);
+                result.push(Op::MathMin);
+                Ok(result)
+            }
+            "math.max" => {
+                let (a, b) = self.parse_2_args()?;
+                let mut result = a;
+                result.extend(b);
+                result.push(Op::MathMax);
+                Ok(result)
+            }
+            "math.clamp" => {
+                let (a, b, c) = self.parse_3_args()?;
+                let mut result = a;
+                result.extend(b);
+                result.extend(c);
+                result.push(Op::MathClamp);
+                Ok(result)
+            }
+            "math.lerp" | "math.lerprotate" => {
+                let (a, b, c) = self.parse_3_args()?;
+                let mut result = a;
+                result.extend(b);
+                result.extend(c);
+                result.push(Op::MathLerp);
+                Ok(result)
+            }
+            "math.mod" => {
+                let (a, b) = self.parse_2_args()?;
+                let mut result = a;
+                result.extend(b);
+                result.push(Op::Mod);
+                Ok(result)
+            }
+            "math.pow" => {
+                let (a, b) = self.parse_2_args()?;
+                let mut result = a;
+                result.extend(b);
+                result.push(Op::Pow);
+                Ok(result)
+            }
+            _ => {
+                // Unknown math function: skip args, return 0
+                while self.peek() != Some(&Token::RParen) && self.peek().is_some() {
+                    self.parse_expr()?;
+                    if self.peek() == Some(&Token::Comma) { self.advance(); }
+                }
+                self.expect(&Token::RParen)?;
+                Ok(vec![Op::Push(0.0)])
+            }
+        }
+    }
+
+    fn parse_1_arg(&mut self) -> Result<Vec<Op>, String> {
+        let ops = self.parse_expr()?;
+        self.expect(&Token::RParen)?;
+        Ok(ops)
+    }
+
+    fn parse_2_args(&mut self) -> Result<(Vec<Op>, Vec<Op>), String> {
+        let a = self.parse_expr()?;
+        self.expect(&Token::Comma)?;
+        let b = self.parse_expr()?;
+        self.expect(&Token::RParen)?;
+        Ok((a, b))
+    }
+
+    fn parse_3_args(&mut self) -> Result<(Vec<Op>, Vec<Op>, Vec<Op>), String> {
+        let a = self.parse_expr()?;
+        self.expect(&Token::Comma)?;
+        let b = self.parse_expr()?;
+        self.expect(&Token::Comma)?;
+        let c = self.parse_expr()?;
+        self.expect(&Token::RParen)?;
+        Ok((a, b, c))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn eval(input: &str) -> f32 {
+        MolangExpr::parse(input).unwrap().eval_default()
+    }
+
+    fn eval_with(input: &str, vars: &[(&str, f32)]) -> f32 {
+        let provider: VarProvider = vars.iter().map(|(k, v)| (k.to_string(), *v)).collect();
+        MolangExpr::parse(input).unwrap().eval(&provider)
+    }
+
+    #[test]
+    fn arithmetic() {
+        assert_eq!(eval("1 + 2"), 3.0);
+        assert_eq!(eval("10 - 3"), 7.0);
+        assert_eq!(eval("4 * 5"), 20.0);
+        assert_eq!(eval("15 / 3"), 5.0);
+        assert_eq!(eval("7 % 3"), 1.0);
+        assert_eq!(eval("2 ** 3"), 8.0);
+    }
+
+    #[test]
+    fn unary_neg() {
+        assert_eq!(eval("-5"), -5.0);
+        assert_eq!(eval("-(-3)"), 3.0);
+    }
+
+    #[test]
+    fn parens() {
+        assert_eq!(eval("(2 + 3) * 4"), 20.0);
+    }
+
+    #[test]
+    fn comparison() {
+        assert_eq!(eval("1 < 2"), 1.0);
+        assert_eq!(eval("2 < 1"), 0.0);
+        assert_eq!(eval("1 == 1"), 1.0);
+        assert_eq!(eval("1 != 2"), 1.0);
+    }
+
+    #[test]
+    fn ternary() {
+        assert_eq!(eval("1 ? 10 : 20"), 10.0);
+        assert_eq!(eval("0 ? 10 : 20"), 20.0);
+    }
+
+    #[test]
+    fn math_functions() {
+        assert!((eval("math.sin(90)") - 1.0).abs() < 0.001);
+        assert!((eval("math.cos(0)") - 1.0).abs() < 0.001);
+        assert_eq!(eval("math.abs(-5)"), 5.0);
+        assert_eq!(eval("math.floor(2.7)"), 2.0);
+        assert_eq!(eval("math.ceil(2.3)"), 3.0);
+        assert_eq!(eval("math.min(3, 5)"), 3.0);
+        assert_eq!(eval("math.max(3, 5)"), 5.0);
+        assert_eq!(eval("math.clamp(10, 0, 5)"), 5.0);
+        assert!((eval("math.lerp(0, 10, 0.5)") - 5.0).abs() < 0.001);
+    }
+
+    #[test]
+    fn math_pi() {
+        assert!((eval("math.pi") - std::f32::consts::PI).abs() < 0.001);
+    }
+
+    #[test]
+    fn query_variables() {
+        assert_eq!(eval_with("query.anim_time * 100", &[("query.anim_time", 1.5)]), 150.0);
+        assert_eq!(eval_with("query.anim_time", &[]), 0.0);
+    }
+
+    #[test]
+    fn logical_operators() {
+        assert_eq!(eval("1 && 1"), 1.0);
+        assert_eq!(eval("1 && 0"), 0.0);
+        assert_eq!(eval("0 || 1"), 1.0);
+        assert_eq!(eval("!0"), 1.0);
+        assert_eq!(eval("!1"), 0.0);
+    }
+
+    #[test]
+    fn complex_expression() {
+        let expr = "query.anim_time > 0.5 ? math.sin(query.anim_time * 180) : 0";
+        assert_eq!(eval_with(expr, &[("query.anim_time", 0.3)]), 0.0);
+        let result = eval_with(expr, &[("query.anim_time", 1.0)]);
+        assert!((result - (180.0f32 * std::f32::consts::PI / 180.0).sin()).abs() < 0.001);
+    }
+}

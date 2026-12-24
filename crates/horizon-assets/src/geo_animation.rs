@@ -62,6 +62,26 @@ pub enum KeyframeValue {
     Molang([String; 3]),
 }
 
+impl KeyframeValue {
+    /// Resolve to a concrete `[x, y, z]` using the Molang evaluator.
+    /// For `Vector` values, returns the vector directly.
+    /// For `Molang` values, parses and evaluates each component expression.
+    pub fn eval(&self, vars: &crate::molang::VarProvider) -> [f32; 3] {
+        match self {
+            Self::Vector(v) => *v,
+            Self::Molang(exprs) => {
+                let mut out = [0.0f32; 3];
+                for (i, expr_str) in exprs.iter().enumerate() {
+                    out[i] = crate::molang::MolangExpr::parse(expr_str)
+                        .map(|e| e.eval(vars))
+                        .unwrap_or(0.0);
+                }
+                out
+            }
+        }
+    }
+}
+
 /// Interpolation mode between keyframes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LerpMode {
@@ -342,9 +362,9 @@ fn parse_keyframe_value(value: &serde_json::Value) -> KeyframeValue {
     }
 }
 
-/// Convert a parsed [`GeoAnimation`] to Horizon's keyframe format, discarding Molang
-/// expressions (replacing them with the constant 0). Mods that need Molang evaluation
-/// must use the GeckoLib runtime or evaluate them through the CEM expression engine.
+/// Convert a parsed [`GeoAnimation`] to Horizon's keyframe format, evaluating Molang
+/// expressions with no variables (all queries return 0). Pass a [`VarProvider`] through
+/// [`KeyframeValue::eval`] at runtime for query-dependent animations.
 pub fn to_keyframe_channels(
     anim: &GeoAnimation,
     bone_name: &str,
@@ -402,10 +422,8 @@ pub struct SimpleKeyframe {
 }
 
 fn to_simple_keyframe(kf: &BoneKeyframe) -> SimpleKeyframe {
-    let value = match &kf.value {
-        KeyframeValue::Vector(v) => *v,
-        KeyframeValue::Molang(_) => [0.0; 3],
-    };
+    let empty = crate::molang::VarProvider::new();
+    let value = kf.value.eval(&empty);
     SimpleKeyframe {
         time: kf.time,
         value,

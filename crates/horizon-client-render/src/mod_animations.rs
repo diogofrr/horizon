@@ -214,6 +214,104 @@ impl GeoModels {
     pub fn get(&self, identifier: &str) -> Option<&horizon_assets::geo::GeoModel> {
         self.0.get(identifier).map(Arc::as_ref)
     }
+
+    /// Convert a GeckoLib/Bedrock geometry to a [`LayerDefinition`] that the existing entity
+    /// renderer pipeline can bake and draw. Bedrock models use world-space pivots (+Y up);
+    /// the conversion flips to Java Edition's part-relative frame (+Y down).
+    pub fn to_layer(
+        &self,
+        identifier: &str,
+    ) -> Option<mod_api::LayerDefinition> {
+        self.get(identifier).map(geo_model_to_layer)
+    }
+}
+
+/// Convert a [`GeoModel`] into a [`LayerDefinition`] by building a [`MeshDefinition`]
+/// from its bones. Each bone becomes a named child part under the root (or its parent bone).
+fn geo_model_to_layer(model: &horizon_assets::geo::GeoModel) -> mod_api::LayerDefinition {
+    use horizon_assets::geo::GeoUv;
+    use mod_api::{
+        CubeDeformation, CubeListBuilder, MeshDefinition, PartId, PartPose,
+    };
+
+    let mut mesh = MeshDefinition::new();
+    let root = mesh.root();
+
+    // Map bone names to their PartIds for parent lookups.
+    let mut bone_ids: BTreeMap<String, PartId> = BTreeMap::new();
+
+    // Process bones in order; for a bone whose parent hasn't been seen yet,
+    // attach to root.
+    for bone in &model.bones {
+        let parent_id = bone
+            .parent
+            .as_ref()
+            .and_then(|p| bone_ids.get(p).copied())
+            .unwrap_or(root);
+
+        // Bedrock pivot is in world space, +Y up. Java Edition's PartPose
+        // is relative to parent, +Y down. For bones under root (parent pivot
+        // [0,0,0]), the transform is: x_je = x_be, y_je = -y_be, z_je = z_be.
+        // For child bones we subtract the parent's pivot.
+        let parent_pivot = bone
+            .parent
+            .as_ref()
+            .and_then(|p| model.bones.iter().find(|b| b.name == *p))
+            .map(|b| b.pivot)
+            .unwrap_or([0.0; 3]);
+
+        let rel_x = bone.pivot[0] - parent_pivot[0];
+        let rel_y = -(bone.pivot[1] - parent_pivot[1]);
+        let rel_z = bone.pivot[2] - parent_pivot[2];
+
+        // Bedrock rotations are in degrees; Java Edition uses radians.
+        let deg2rad = std::f32::consts::PI / 180.0;
+        let pose = PartPose::offset_and_rotation(
+            rel_x,
+            rel_y,
+            rel_z,
+            -bone.rotation[0] * deg2rad,
+            -bone.rotation[1] * deg2rad,
+            bone.rotation[2] * deg2rad,
+        );
+
+        // Build cubes for this bone. Each Bedrock cube's origin is in world
+        // space; convert to part-local by subtracting this bone's pivot and
+        // flipping Y.
+        let mut cubes = CubeListBuilder::create();
+        for cube in &bone.cubes {
+            let local_origin = [
+                cube.origin[0] - bone.pivot[0],
+                -(cube.origin[1] + cube.size[1] - bone.pivot[1]),
+                cube.origin[2] - bone.pivot[2],
+            ];
+
+            let inflate = cube.inflate + bone.inflate;
+            let grow = CubeDeformation::new(inflate);
+
+            match &cube.uv {
+                GeoUv::Box(uv_offset) => {
+                    cubes = cubes
+                        .tex_offs(uv_offset[0] as i32, uv_offset[1] as i32)
+                        .set_mirror(cube.mirror || bone.mirror)
+                        .add_box_with(local_origin, cube.size, grow);
+                }
+                GeoUv::PerFace(_) => {
+                    // Per-face UV doesn't map cleanly to Java's box UV, so we
+                    // use [0,0] and let the mod override the texture mapping.
+                    cubes = cubes
+                        .tex_offs(0, 0)
+                        .set_mirror(cube.mirror || bone.mirror)
+                        .add_box_with(local_origin, cube.size, grow);
+                }
+            }
+        }
+
+        let part_id = mesh.add_or_replace_child(parent_id, &bone.name, cubes, pose);
+        bone_ids.insert(bone.name.clone(), part_id);
+    }
+
+    mod_api::LayerDefinition::create(mesh, model.texture_width, model.texture_height)
 }
 
 /// Convert a Bedrock/GeckoLib animation to Horizon's [`AnimationHolder`].
@@ -221,7 +319,7 @@ fn geo_animation_to_holder(
     id: Identifier,
     anim: &horizon_assets::geo_animation::GeoAnimation,
 ) -> Result<AnimationHolder, String> {
-    use horizon_assets::geo_animation::{KeyframeValue, LerpMode};
+    use horizon_assets::geo_animation::LerpMode;
 
     let length = if anim.animation_length > 0.0 {
         anim.animation_length
@@ -260,17 +358,16 @@ fn geo_animation_to_holder(
             if kfs.is_empty() {
                 continue;
             }
+            let empty_vars = horizon_assets::molang::VarProvider::new();
             let keyframes: Vec<Keyframe> = kfs
                 .iter()
                 .map(|kf| {
-                    let value = match &kf.value {
-                        KeyframeValue::Vector(v) => match target {
-                            AnimationTarget::Position => [v[0], -v[1], v[2]],
-                            AnimationTarget::Rotation => v.map(|d| d * 0.017_453_292),
-                            AnimationTarget::Scale => v.map(|d| d - 1.0),
-                            AnimationTarget::Registered(_) => *v,
-                        },
-                        KeyframeValue::Molang(_) => [0.0; 3],
+                    let v = kf.value.eval(&empty_vars);
+                    let value = match target {
+                        AnimationTarget::Position => [v[0], -v[1], v[2]],
+                        AnimationTarget::Rotation => v.map(|d| d * 0.017_453_292),
+                        AnimationTarget::Scale => v.map(|d| d - 1.0),
+                        AnimationTarget::Registered(_) => v,
                     };
                     let interpolation = match &kf.lerp_mode {
                         LerpMode::CatmullRom => Interpolation::CatmullRom,

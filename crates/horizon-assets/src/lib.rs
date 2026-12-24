@@ -6,6 +6,7 @@ pub mod bake;
 pub mod blockstate;
 pub mod geo;
 pub mod geo_animation;
+pub mod molang;
 pub mod component_codec;
 pub mod item_bake;
 pub mod item_model;
