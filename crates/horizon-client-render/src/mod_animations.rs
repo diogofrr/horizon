@@ -942,42 +942,52 @@ fn draw_per_face_quads(
     draw: &mut dyn mod_api::BlockEntityDrawContext,
 ) {
     for entry in pf_data {
-        if let Some(bone) = find_bone(root, &entry.bone) {
-            if !bone.visible {
-                continue;
-            }
-            draw.push();
-            apply_bone_transform(bone, draw);
-            for q in &entry.quads {
-                let corners = [
-                    [q.vertices[0][0], q.vertices[0][1], q.vertices[0][2]],
-                    [q.vertices[1][0], q.vertices[1][1], q.vertices[1][2]],
-                    [q.vertices[2][0], q.vertices[2][1], q.vertices[2][2]],
-                    [q.vertices[3][0], q.vertices[3][1], q.vertices[3][2]],
-                ];
-                let uv = [
-                    q.vertices[0][3],
-                    q.vertices[0][4],
-                    q.vertices[2][3],
-                    q.vertices[2][4],
-                ];
-                draw.quad(sprite, corners, uv, 0xFF_FFFF);
-            }
-            draw.pop();
+        let mut path = Vec::new();
+        if !find_bone_path(root, &entry.bone, &mut path) {
+            continue;
         }
+        if path.iter().any(|p| !p.visible) {
+            continue;
+        }
+        draw.push();
+        for bone in &path {
+            apply_bone_transform(bone, draw);
+        }
+        for q in &entry.quads {
+            let corners = [
+                [q.vertices[0][0], q.vertices[0][1], q.vertices[0][2]],
+                [q.vertices[1][0], q.vertices[1][1], q.vertices[1][2]],
+                [q.vertices[2][0], q.vertices[2][1], q.vertices[2][2]],
+                [q.vertices[3][0], q.vertices[3][1], q.vertices[3][2]],
+            ];
+            let uv = [
+                q.vertices[0][3],
+                q.vertices[0][4],
+                q.vertices[2][3],
+                q.vertices[2][4],
+            ];
+            draw.quad(sprite, corners, uv, 0xFF_FFFF);
+        }
+        draw.pop();
     }
 }
 
-fn find_bone<'a>(part: &'a mod_api::ModelPart, name: &str) -> Option<&'a mod_api::ModelPart> {
-    if let Some(child) = part.get_child(name) {
-        return Some(child);
-    }
-    for (_, child) in part.children() {
-        if let Some(found) = find_bone(child, name) {
-            return Some(found);
+fn find_bone_path<'a>(
+    part: &'a mod_api::ModelPart,
+    name: &str,
+    path: &mut Vec<&'a mod_api::ModelPart>,
+) -> bool {
+    for (child_name, child) in part.children() {
+        path.push(child);
+        if child_name == name {
+            return true;
         }
+        if find_bone_path(child, name, path) {
+            return true;
+        }
+        path.pop();
     }
-    None
+    false
 }
 
 fn apply_bone_transform(bone: &mod_api::ModelPart, draw: &mut dyn mod_api::BlockEntityDrawContext) {
