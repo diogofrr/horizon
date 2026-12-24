@@ -7,16 +7,16 @@ api = "0.2"
 side = "both"
 capabilities = ["registries"]
 
-[native]
-game = "26.3"
-horizon = "ee172b7b26ebc080a62d0914363e5e3c4de68c84"
-mixins = "4b21053b491513f3991272cca1898e39889de06c"
 
 [ported_from]
 id = "aoa3"
 version = "3.x"
 license = "Custom (All Rights Reserved)"
 url = "https://github.com/Tslat/Advent-Of-Ascension"
+
+[wasm]
+sha512 = "2ad9ebc843ec226b9e14fe991b5d0e6e2ef3b1330c1dc2d3126b6573848c8a61f47346c54cedb587300d87cd89ff5d1b4a90426d105455ae3a8621bf578be275"
+toolchain = "1.99.1 58cf8f9c35b355199727627d07ae34a4e2846d67"
 
 # The original AoA jar provides textures, sounds, and other assets the mod references.
 # Run `cargo horizon-mod use-jar /path/to/aoa3.jar --take assets/aoa3` on your machine

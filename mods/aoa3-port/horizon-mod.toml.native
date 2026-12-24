@@ -1,0 +1,19 @@
+id = "aoa3"
+name = "Advent of Ascension"
+version = "0.1.0"
+description = "A Horizon port of the Advent of Ascension mod — skills, resources, dimensions, and over 400 weapons."
+authors = ["Diogo Ferreira"]
+api = "0.2"
+side = "both"
+capabilities = ["registries"]
+
+[native]
+game = "26.3"
+horizon = "ee172b7b26ebc080a62d0914363e5e3c4de68c84"
+mixins = "4b21053b491513f3991272cca1898e39889de06c"
+
+[ported_from]
+id = "aoa3"
+version = "3.x"
+license = "Custom (All Rights Reserved)"
+url = "https://github.com/Tslat/Advent-Of-Ascension"
