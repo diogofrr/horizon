@@ -114,6 +114,8 @@ pub struct RenderAssets {
     pub lightmaps: Option<Arc<dyn crate::pack_hooks::Lightmaps>>,
     /// The keyframe animations mods and packs ship (`neoforge/animations/entity`), by id.
     pub mod_animations: crate::mod_animations::Animations,
+    /// Bedrock/GeckoLib geometry models loaded from `assets/<ns>/geo/models/`, by identifier.
+    pub geo_models: crate::mod_animations::GeoModels,
     /// The mods' registered render pipelines as this load built them.
     pub mod_pipelines: crate::mod_pipelines::Pipelines,
     /// Counts up on every successful resource load, including model-only changes.
@@ -556,6 +558,7 @@ impl RenderAssets {
                 None
             },
             mod_animations: crate::mod_animations::Animations::load(root.source()),
+            geo_models: crate::mod_animations::GeoModels::load(root.source()),
             // A required pipeline that doesn't build fails the load: nothing of it is published.
             mod_pipelines: crate::mod_pipelines::Pipelines::load(root.source(), generation)?,
             generation,
