@@ -72,10 +72,10 @@ impl EntityPart for AoaMobPart {
 
     fn general_entity_tick(
         &self,
-        _host: &mut dyn ServerHost,
+        host: &mut dyn ServerHost,
         event: &mut GeneralEntityTickEvent<'_>,
     ) {
-        mob_ai::tick_brain(event.kind, event.entity.id());
+        mob_ai::tick_brain(host, event.kind, event.entity.id());
     }
 }
 
