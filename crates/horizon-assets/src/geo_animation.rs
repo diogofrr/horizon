@@ -58,26 +58,16 @@ pub struct BoneKeyframe {
 pub enum KeyframeValue {
     /// A fixed `[x, y, z]` value.
     Vector([f32; 3]),
-    /// A Molang expression per component, evaluated at runtime.
-    Molang([String; 3]),
+    /// A compiled Molang expression per component, evaluated at runtime.
+    Molang([crate::molang::MolangExpr; 3]),
 }
 
 impl KeyframeValue {
     /// Resolve to a concrete `[x, y, z]` using the Molang evaluator.
-    /// For `Vector` values, returns the vector directly.
-    /// For `Molang` values, parses and evaluates each component expression.
     pub fn eval(&self, vars: &crate::molang::VarProvider) -> [f32; 3] {
         match self {
             Self::Vector(v) => *v,
-            Self::Molang(exprs) => {
-                let mut out = [0.0f32; 3];
-                for (i, expr_str) in exprs.iter().enumerate() {
-                    out[i] = crate::molang::MolangExpr::parse(expr_str)
-                        .map(|e| e.eval(vars))
-                        .unwrap_or(0.0);
-                }
-                out
-            }
+            Self::Molang(exprs) => std::array::from_fn(|i| exprs[i].eval(vars)),
         }
     }
 }
@@ -146,11 +136,7 @@ fn parse_animation(value: &serde_json::Value) -> Result<GeoAnimation, String> {
         Some("true") | Some("loop") => LoopMode::Loop,
         Some("hold_on_last_frame") => LoopMode::HoldOnLastFrame,
         _ => {
-            if obj
-                .get("loop")
-                .and_then(|v| v.as_bool())
-                .unwrap_or(false)
-            {
+            if obj.get("loop").and_then(|v| v.as_bool()).unwrap_or(false) {
                 LoopMode::Loop
             } else {
                 LoopMode::Once
@@ -184,7 +170,11 @@ fn parse_animation(value: &serde_json::Value) -> Result<GeoAnimation, String> {
             sound_effects.push(SoundKeyframe { time, effect });
         }
     }
-    sound_effects.sort_by(|a, b| a.time.partial_cmp(&b.time).unwrap_or(std::cmp::Ordering::Equal));
+    sound_effects.sort_by(|a, b| {
+        a.time
+            .partial_cmp(&b.time)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
 
     let mut particle_effects = Vec::new();
     if let Some(parts_obj) = obj.get("particle_effects").and_then(|v| v.as_object()) {
@@ -208,8 +198,11 @@ fn parse_animation(value: &serde_json::Value) -> Result<GeoAnimation, String> {
             });
         }
     }
-    particle_effects
-        .sort_by(|a, b| a.time.partial_cmp(&b.time).unwrap_or(std::cmp::Ordering::Equal));
+    particle_effects.sort_by(|a, b| {
+        a.time
+            .partial_cmp(&b.time)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
 
     Ok(GeoAnimation {
         loop_mode,
@@ -221,9 +214,7 @@ fn parse_animation(value: &serde_json::Value) -> Result<GeoAnimation, String> {
 }
 
 fn parse_bone_animation(value: &serde_json::Value) -> Result<BoneAnimation, String> {
-    let obj = value
-        .as_object()
-        .ok_or("bone animation: expected object")?;
+    let obj = value.as_object().ok_or("bone animation: expected object")?;
 
     let position = parse_channel(obj.get("position"))?;
     let rotation = parse_channel(obj.get("rotation"))?;
@@ -255,10 +246,10 @@ fn parse_channel(value: Option<&serde_json::Value>) -> Result<Vec<BoneKeyframe>,
 
     // Static Molang: `"rotation": "query.anim_time * 100"`
     if value.is_string() {
-        let expr = value.as_str().unwrap().to_owned();
+        let expr_str = value.as_str().unwrap().to_owned();
         return Ok(vec![BoneKeyframe {
             time: 0.0,
-            value: KeyframeValue::Molang([expr.clone(), expr.clone(), expr]),
+            value: compile_molang_value(&[expr_str.clone(), expr_str.clone(), expr_str]),
             lerp_mode: LerpMode::Linear,
         }]);
     }
@@ -304,18 +295,9 @@ fn parse_channel(value: Option<&serde_json::Value>) -> Result<Vec<BoneKeyframe>,
                 parse_keyframe_value(post_val)
             } else {
                 // Could be `{"0": x, "1": y, "2": z}` format
-                let x = kf_obj
-                    .get("0")
-                    .and_then(|v| v.as_f64())
-                    .unwrap_or(0.0) as f32;
-                let y = kf_obj
-                    .get("1")
-                    .and_then(|v| v.as_f64())
-                    .unwrap_or(0.0) as f32;
-                let z = kf_obj
-                    .get("2")
-                    .and_then(|v| v.as_f64())
-                    .unwrap_or(0.0) as f32;
+                let x = kf_obj.get("0").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+                let y = kf_obj.get("1").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+                let z = kf_obj.get("2").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
                 KeyframeValue::Vector([x, y, z])
             };
 
@@ -327,39 +309,50 @@ fn parse_channel(value: Option<&serde_json::Value>) -> Result<Vec<BoneKeyframe>,
         }
     }
 
-    keyframes.sort_by(|a, b| a.time.partial_cmp(&b.time).unwrap_or(std::cmp::Ordering::Equal));
+    keyframes.sort_by(|a, b| {
+        a.time
+            .partial_cmp(&b.time)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
     Ok(keyframes)
 }
 
 fn parse_keyframe_value(value: &serde_json::Value) -> KeyframeValue {
     if let Some(arr) = value.as_array() {
-        // Each element can be a number or a Molang string
         let mut has_molang = false;
         let mut nums = [0.0f32; 3];
-        let mut exprs: [String; 3] = Default::default();
+        let mut exprs_str: [String; 3] = Default::default();
 
         for (i, elem) in arr.iter().take(3).enumerate() {
             if let Some(n) = elem.as_f64() {
                 nums[i] = n as f32;
-                exprs[i] = n.to_string();
+                exprs_str[i] = n.to_string();
             } else if let Some(s) = elem.as_str() {
                 has_molang = true;
-                exprs[i] = s.to_owned();
+                exprs_str[i] = s.to_owned();
             }
         }
 
         if has_molang {
-            KeyframeValue::Molang(exprs)
+            compile_molang_value(&exprs_str)
         } else {
             KeyframeValue::Vector(nums)
         }
     } else if let Some(n) = value.as_f64() {
         KeyframeValue::Vector([n as f32; 3])
     } else if let Some(s) = value.as_str() {
-        KeyframeValue::Molang([s.to_owned(), s.to_owned(), s.to_owned()])
+        compile_molang_value(&[s.to_owned(), s.to_owned(), s.to_owned()])
     } else {
         KeyframeValue::Vector([0.0; 3])
     }
+}
+
+fn compile_molang_value(exprs: &[String; 3]) -> KeyframeValue {
+    let compiled: [crate::molang::MolangExpr; 3] = std::array::from_fn(|i| {
+        crate::molang::MolangExpr::parse(&exprs[i])
+            .unwrap_or_else(|_| crate::molang::MolangExpr::constant(0.0))
+    });
+    KeyframeValue::Molang(compiled)
 }
 
 /// Convert a parsed [`GeoAnimation`] to Horizon's keyframe format, evaluating Molang
@@ -378,21 +371,13 @@ pub fn to_keyframe_channels(
     if !bone_anim.position.is_empty() {
         channels.push((
             Channel::Position,
-            bone_anim
-                .position
-                .iter()
-                .map(to_simple_keyframe)
-                .collect(),
+            bone_anim.position.iter().map(to_simple_keyframe).collect(),
         ));
     }
     if !bone_anim.rotation.is_empty() {
         channels.push((
             Channel::Rotation,
-            bone_anim
-                .rotation
-                .iter()
-                .map(to_simple_keyframe)
-                .collect(),
+            bone_anim.rotation.iter().map(to_simple_keyframe).collect(),
         ));
     }
     if !bone_anim.scale.is_empty() {
@@ -518,9 +503,14 @@ mod tests {
         let file = parse(json).unwrap();
         let head = &file.animations["animation.mob.look"].bones["head"];
         match &head.rotation[0].value {
-            KeyframeValue::Molang(exprs) => {
-                assert_eq!(exprs[0], "query.target_x_rotation");
-                assert_eq!(exprs[1], "query.target_y_rotation");
+            KeyframeValue::Molang(_) => {
+                let mut vars = crate::molang::VarProvider::new();
+                vars.insert("query.target_x_rotation".into(), 15.0);
+                vars.insert("query.target_y_rotation".into(), -30.0);
+                let result = head.rotation[0].value.eval(&vars);
+                assert_eq!(result[0], 15.0);
+                assert_eq!(result[1], -30.0);
+                assert_eq!(result[2], 0.0);
             }
             _ => panic!("expected molang"),
         }

@@ -609,6 +609,9 @@ impl GeoAnimationPlayer {
                     self.time = len;
                     self.playing = false;
                 }
+                horizon_assets::geo_animation::LoopMode::HoldOnLastFrame if self.time >= len => {
+                    self.time = len;
+                }
                 _ => {}
             }
         }
@@ -624,7 +627,7 @@ impl GeoAnimationPlayer {
     ) {
         let vars = horizon_assets::molang::entity_vars(entity_state);
         for (bone_name, bone_anim) in &self.animation.bones {
-            let Some(part) = root.get_child_mut(bone_name) else {
+            let Some(part) = find_part_mut(root, bone_name) else {
                 continue;
             };
             if !bone_anim.position.is_empty() {
@@ -643,12 +646,30 @@ impl GeoAnimationPlayer {
     }
 }
 
-/// Linearly interpolate between two GeckoLib bone keyframes at time `t`.
+/// Recursively find a named part in a `ModelPart` tree.
+fn find_part_mut<'a>(
+    root: &'a mut mod_api::ModelPart,
+    name: &str,
+) -> Option<&'a mut mod_api::ModelPart> {
+    if root.get_child(name).is_some() {
+        return root.get_child_mut(name);
+    }
+    for (_, child) in root.children_mut() {
+        if let Some(found) = find_part_mut(child, name) {
+            return Some(found);
+        }
+    }
+    None
+}
+
+/// Sample a GeckoLib bone channel at time `t`, respecting the keyframe's interpolation mode.
 fn sample_channel(
     keyframes: &[horizon_assets::geo_animation::BoneKeyframe],
     time: f32,
     vars: &horizon_assets::molang::VarProvider,
 ) -> [f32; 3] {
+    use horizon_assets::geo_animation::LerpMode;
+
     if keyframes.is_empty() {
         return [0.0; 3];
     }
@@ -671,9 +692,39 @@ fn sample_channel(
     } else {
         0.0
     };
-    let a = prev.value.eval(vars);
-    let b = next.value.eval(vars);
-    std::array::from_fn(|i| a[i] + (b[i] - a[i]) * alpha)
+
+    match prev.lerp_mode {
+        LerpMode::Step => prev.value.eval(vars),
+        LerpMode::CatmullRom => {
+            let p0 = if prev_idx > 0 {
+                keyframes[prev_idx - 1].value.eval(vars)
+            } else {
+                prev.value.eval(vars)
+            };
+            let p1 = prev.value.eval(vars);
+            let p2 = next.value.eval(vars);
+            let p3 = if next_idx < last {
+                keyframes[next_idx + 1].value.eval(vars)
+            } else {
+                next.value.eval(vars)
+            };
+            std::array::from_fn(|i| catmull_rom(p0[i], p1[i], p2[i], p3[i], alpha))
+        }
+        LerpMode::Linear => {
+            let a = prev.value.eval(vars);
+            let b = next.value.eval(vars);
+            std::array::from_fn(|i| a[i] + (b[i] - a[i]) * alpha)
+        }
+    }
+}
+
+fn catmull_rom(p0: f32, p1: f32, p2: f32, p3: f32, t: f32) -> f32 {
+    let t2 = t * t;
+    let t3 = t2 * t;
+    0.5 * ((2.0 * p1)
+        + (-p0 + p2) * t
+        + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t2
+        + (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * t3)
 }
 
 #[cfg(test)]

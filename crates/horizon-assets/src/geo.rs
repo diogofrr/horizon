@@ -154,7 +154,8 @@ fn parse_model_1_14(value: &serde_json::Value) -> Result<GeoModel, String> {
         .and_then(|v| v.as_f64())
         .unwrap_or(1.0) as f32;
     let visible_bounds_offset = parse_f32_3(
-        desc.get("visible_bounds_offset").unwrap_or(&serde_json::Value::Null),
+        desc.get("visible_bounds_offset")
+            .unwrap_or(&serde_json::Value::Null),
     );
 
     let bones_arr = obj
@@ -179,10 +180,7 @@ fn parse_model_1_14(value: &serde_json::Value) -> Result<GeoModel, String> {
     })
 }
 
-fn parse_model_1_12(
-    identifier: &str,
-    value: &serde_json::Value,
-) -> Result<GeoModel, String> {
+fn parse_model_1_12(identifier: &str, value: &serde_json::Value) -> Result<GeoModel, String> {
     let obj = value.as_object().ok_or("geo 1.12 model: expected object")?;
 
     let texture_width = obj
@@ -238,17 +236,14 @@ fn parse_bone(value: &serde_json::Value) -> Result<GeoBone, String> {
         .ok_or("geo bone: missing name")?
         .to_owned();
 
-    let parent = obj.get("parent").and_then(|v| v.as_str()).map(str::to_owned);
+    let parent = obj
+        .get("parent")
+        .and_then(|v| v.as_str())
+        .map(str::to_owned);
     let pivot = parse_f32_3(obj.get("pivot").unwrap_or(&serde_json::Value::Null));
     let rotation = parse_f32_3(obj.get("rotation").unwrap_or(&serde_json::Value::Null));
-    let mirror = obj
-        .get("mirror")
-        .and_then(|v| v.as_bool())
-        .unwrap_or(false);
-    let inflate = obj
-        .get("inflate")
-        .and_then(|v| v.as_f64())
-        .unwrap_or(0.0) as f32;
+    let mirror = obj.get("mirror").and_then(|v| v.as_bool()).unwrap_or(false);
+    let inflate = obj.get("inflate").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
 
     let cubes_arr = obj
         .get("cubes")
@@ -307,12 +302,9 @@ fn parse_cube(
             let mut faces = BTreeMap::new();
             for (face_name, face_val) in uv_obj {
                 if let Some(face_obj) = face_val.as_object() {
-                    let uv = parse_f32_2(
-                        face_obj.get("uv").unwrap_or(&serde_json::Value::Null),
-                    );
-                    let uv_size = parse_f32_2(
-                        face_obj.get("uv_size").unwrap_or(&serde_json::Value::Null),
-                    );
+                    let uv = parse_f32_2(face_obj.get("uv").unwrap_or(&serde_json::Value::Null));
+                    let uv_size =
+                        parse_f32_2(face_obj.get("uv_size").unwrap_or(&serde_json::Value::Null));
                     faces.insert(face_name.clone(), GeoFaceUv { uv, uv_size });
                 }
             }
@@ -374,29 +366,28 @@ fn parse_f32_2(value: &serde_json::Value) -> [f32; 2] {
     }
 }
 
-/// Build a bone hierarchy from the flat list: each bone with `parent` becomes a child of that
-/// bone. Returns the root bones (those with no parent).
-pub fn build_hierarchy(model: &GeoModel) -> Vec<GeoBone> {
-    let by_name: BTreeMap<&str, Vec<GeoBone>> = BTreeMap::new();
-    let mut roots: Vec<GeoBone> = Vec::new();
+/// Return the root bone names (those with no parent).
+pub fn root_bones(model: &GeoModel) -> Vec<&str> {
+    model
+        .bones
+        .iter()
+        .filter(|b| b.parent.is_none())
+        .map(|b| b.name.as_str())
+        .collect()
+}
 
-    // Collect children grouped by parent name.
-    let mut children_of: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
-    for (i, bone) in model.bones.iter().enumerate() {
-        if let Some(ref parent) = bone.parent {
-            children_of.entry(parent).or_default().push(i);
-        }
-    }
+/// Find a bone by name anywhere in the flat list.
+pub fn find_bone<'a>(model: &'a GeoModel, name: &str) -> Option<&'a GeoBone> {
+    model.bones.iter().find(|b| b.name == name)
+}
 
-    // Topologically assign: bones without parents are roots.
-    for bone in &model.bones {
-        if bone.parent.is_none() {
-            roots.push(bone.clone());
-        }
-    }
-
-    let _ = by_name; // hierarchy is kept flat with parent references for now
-    roots
+/// Return the direct children of a bone by name.
+pub fn children_of<'a>(model: &'a GeoModel, parent_name: &str) -> Vec<&'a GeoBone> {
+    model
+        .bones
+        .iter()
+        .filter(|b| b.parent.as_deref() == Some(parent_name))
+        .collect()
 }
 
 /// Convert a [`GeoModel`] into quads suitable for rendering, using box UV layout.
@@ -464,7 +455,23 @@ fn bake_cube(cube: &GeoCube, tex_w: u32, tex_h: u32, out: &mut Vec<BakedQuad>) {
             let w = sx;
             let h = sy;
             let d = sz;
-            bake_box_uv(x0, y0, z0, x1, y1, z1, u, v, w, h, d, tw, th, cube.mirror, out);
+            bake_box_uv(
+                x0,
+                y0,
+                z0,
+                x1,
+                y1,
+                z1,
+                u,
+                v,
+                w,
+                h,
+                d,
+                tw,
+                th,
+                cube.mirror,
+                out,
+            );
         }
         GeoUv::PerFace(faces) => {
             bake_per_face_uv(x0, y0, z0, x1, y1, z1, faces, tw, th, out);
@@ -473,11 +480,19 @@ fn bake_cube(cube: &GeoCube, tex_w: u32, tex_h: u32, out: &mut Vec<BakedQuad>) {
 }
 
 fn bake_box_uv(
-    x0: f32, y0: f32, z0: f32,
-    x1: f32, y1: f32, z1: f32,
-    u: f32, v: f32,
-    w: f32, h: f32, d: f32,
-    tw: f32, th: f32,
+    x0: f32,
+    y0: f32,
+    z0: f32,
+    x1: f32,
+    y1: f32,
+    z1: f32,
+    u: f32,
+    v: f32,
+    w: f32,
+    h: f32,
+    d: f32,
+    tw: f32,
+    th: f32,
     mirror: bool,
     out: &mut Vec<BakedQuad>,
 ) {
@@ -494,49 +509,150 @@ fn bake_box_uv(
     // north (-z)
     let fu = u + d;
     let fv = v + d;
-    quad(out, [fl, y1, z0], [fr, y1, z0], [fr, y0, z0], [fl, y0, z0],
-         fu, fv, w, h, tw, th, [0.0, 0.0, -1.0]);
+    quad(
+        out,
+        [fl, y1, z0],
+        [fr, y1, z0],
+        [fr, y0, z0],
+        [fl, y0, z0],
+        fu,
+        fv,
+        w,
+        h,
+        tw,
+        th,
+        [0.0, 0.0, -1.0],
+    );
     // south (+z)
     let bu = u + 2.0 * d + w;
     let bv = v + d;
-    quad(out, [fr, y1, z1], [fl, y1, z1], [fl, y0, z1], [fr, y0, z1],
-         bu, bv, w, h, tw, th, [0.0, 0.0, 1.0]);
+    quad(
+        out,
+        [fr, y1, z1],
+        [fl, y1, z1],
+        [fl, y0, z1],
+        [fr, y0, z1],
+        bu,
+        bv,
+        w,
+        h,
+        tw,
+        th,
+        [0.0, 0.0, 1.0],
+    );
     // east (+x, right when looking at front)
     let ru = u;
     let rv = v + d;
-    quad(out, [fr, y1, z0], [fr, y1, z1], [fr, y0, z1], [fr, y0, z0],
-         ru, rv, d, h, tw, th, [1.0, 0.0, 0.0]);
+    quad(
+        out,
+        [fr, y1, z0],
+        [fr, y1, z1],
+        [fr, y0, z1],
+        [fr, y0, z0],
+        ru,
+        rv,
+        d,
+        h,
+        tw,
+        th,
+        [1.0, 0.0, 0.0],
+    );
     // west (-x, left)
     let lu = u + d + w;
     let lv = v + d;
-    quad(out, [fl, y1, z1], [fl, y1, z0], [fl, y0, z0], [fl, y0, z1],
-         lu, lv, d, h, tw, th, [-1.0, 0.0, 0.0]);
+    quad(
+        out,
+        [fl, y1, z1],
+        [fl, y1, z0],
+        [fl, y0, z0],
+        [fl, y0, z1],
+        lu,
+        lv,
+        d,
+        h,
+        tw,
+        th,
+        [-1.0, 0.0, 0.0],
+    );
     // up (+y, top)
     let tu = u + d;
     let tv = v;
-    quad(out, [fl, y1, z1], [fr, y1, z1], [fr, y1, z0], [fl, y1, z0],
-         tu, tv, w, d, tw, th, [0.0, 1.0, 0.0]);
+    quad(
+        out,
+        [fl, y1, z1],
+        [fr, y1, z1],
+        [fr, y1, z0],
+        [fl, y1, z0],
+        tu,
+        tv,
+        w,
+        d,
+        tw,
+        th,
+        [0.0, 1.0, 0.0],
+    );
     // down (-y, bottom)
     let du = u + d + w;
     let dv = v;
-    quad(out, [fl, y0, z0], [fr, y0, z0], [fr, y0, z1], [fl, y0, z1],
-         du, dv, w, d, tw, th, [0.0, -1.0, 0.0]);
+    quad(
+        out,
+        [fl, y0, z0],
+        [fr, y0, z0],
+        [fr, y0, z1],
+        [fl, y0, z1],
+        du,
+        dv,
+        w,
+        d,
+        tw,
+        th,
+        [0.0, -1.0, 0.0],
+    );
 }
 
 fn bake_per_face_uv(
-    x0: f32, y0: f32, z0: f32,
-    x1: f32, y1: f32, z1: f32,
+    x0: f32,
+    y0: f32,
+    z0: f32,
+    x1: f32,
+    y1: f32,
+    z1: f32,
     faces: &BTreeMap<String, GeoFaceUv>,
-    tw: f32, th: f32,
+    tw: f32,
+    th: f32,
     out: &mut Vec<BakedQuad>,
 ) {
     let face_data: [(&str, [[f32; 3]; 4], [f32; 3]); 6] = [
-        ("north", [[x1,y1,z0],[x0,y1,z0],[x0,y0,z0],[x1,y0,z0]], [0.0,0.0,-1.0]),
-        ("south", [[x0,y1,z1],[x1,y1,z1],[x1,y0,z1],[x0,y0,z1]], [0.0,0.0,1.0]),
-        ("east",  [[x1,y1,z1],[x1,y1,z0],[x1,y0,z0],[x1,y0,z1]], [1.0,0.0,0.0]),
-        ("west",  [[x0,y1,z0],[x0,y1,z1],[x0,y0,z1],[x0,y0,z0]], [-1.0,0.0,0.0]),
-        ("up",    [[x0,y1,z1],[x1,y1,z1],[x1,y1,z0],[x0,y1,z0]], [0.0,1.0,0.0]),
-        ("down",  [[x0,y0,z0],[x1,y0,z0],[x1,y0,z1],[x0,y0,z1]], [0.0,-1.0,0.0]),
+        (
+            "north",
+            [[x1, y1, z0], [x0, y1, z0], [x0, y0, z0], [x1, y0, z0]],
+            [0.0, 0.0, -1.0],
+        ),
+        (
+            "south",
+            [[x0, y1, z1], [x1, y1, z1], [x1, y0, z1], [x0, y0, z1]],
+            [0.0, 0.0, 1.0],
+        ),
+        (
+            "east",
+            [[x1, y1, z1], [x1, y1, z0], [x1, y0, z0], [x1, y0, z1]],
+            [1.0, 0.0, 0.0],
+        ),
+        (
+            "west",
+            [[x0, y1, z0], [x0, y1, z1], [x0, y0, z1], [x0, y0, z0]],
+            [-1.0, 0.0, 0.0],
+        ),
+        (
+            "up",
+            [[x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0]],
+            [0.0, 1.0, 0.0],
+        ),
+        (
+            "down",
+            [[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]],
+            [0.0, -1.0, 0.0],
+        ),
     ];
 
     for (name, verts, normal) in &face_data {
@@ -562,9 +678,16 @@ fn bake_per_face_uv(
 
 fn quad(
     out: &mut Vec<BakedQuad>,
-    p0: [f32; 3], p1: [f32; 3], p2: [f32; 3], p3: [f32; 3],
-    u: f32, v: f32, uw: f32, vh: f32,
-    tw: f32, th: f32,
+    p0: [f32; 3],
+    p1: [f32; 3],
+    p2: [f32; 3],
+    p3: [f32; 3],
+    u: f32,
+    v: f32,
+    uw: f32,
+    vh: f32,
+    tw: f32,
+    th: f32,
     normal: [f32; 3],
 ) {
     let u0 = u / tw;

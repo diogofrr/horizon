@@ -47,6 +47,7 @@ enum Op {
     MathMax,
     MathClamp,
     MathLerp,
+    MathLerpRotate,
     MathPi,
     MathRandom,
     MathHermiteBlend,
@@ -56,6 +57,13 @@ enum Op {
 pub type VarProvider = HashMap<String, f32>;
 
 impl MolangExpr {
+    /// A constant expression that always evaluates to `value`.
+    pub fn constant(value: f32) -> Self {
+        Self {
+            ops: vec![Op::Push(value)],
+        }
+    }
+
     /// Parse a Molang expression string.
     pub fn parse(input: &str) -> Result<Self, String> {
         let tokens = tokenize(input)?;
@@ -136,6 +144,18 @@ impl MolangExpr {
                     let b = stack.pop().unwrap_or(0.0);
                     let a = stack.pop().unwrap_or(0.0);
                     stack.push(a + (b - a) * t);
+                }
+                Op::MathLerpRotate => {
+                    let t = stack.pop().unwrap_or(0.0);
+                    let b = stack.pop().unwrap_or(0.0);
+                    let a = stack.pop().unwrap_or(0.0);
+                    let mut diff = (b - a) % 360.0;
+                    if diff > 180.0 {
+                        diff -= 360.0;
+                    } else if diff < -180.0 {
+                        diff += 360.0;
+                    }
+                    stack.push(a + diff * t);
                 }
                 Op::MathPi => stack.push(std::f32::consts::PI),
                 Op::MathRandom => stack.push(0.5),
@@ -733,12 +753,20 @@ impl<'a> Parser<'a> {
                 result.push(Op::MathClamp);
                 Ok(result)
             }
-            "math.lerp" | "math.lerprotate" => {
+            "math.lerp" => {
                 let (a, b, c) = self.parse_3_args()?;
                 let mut result = a;
                 result.extend(b);
                 result.extend(c);
                 result.push(Op::MathLerp);
+                Ok(result)
+            }
+            "math.lerprotate" => {
+                let (a, b, c) = self.parse_3_args()?;
+                let mut result = a;
+                result.extend(b);
+                result.extend(c);
+                result.push(Op::MathLerpRotate);
                 Ok(result)
             }
             "math.mod" => {
@@ -906,5 +934,18 @@ mod tests {
 
         let expr = MolangExpr::parse("query.is_baby ? query.scale * 2 : query.scale").unwrap();
         assert_eq!(expr.eval(&vars), 1.0);
+    }
+
+    #[test]
+    fn lerprotate_wraps_angles() {
+        assert!((eval("math.lerprotate(350, 10, 0.5)") - 360.0).abs() < 0.001);
+        assert!((eval("math.lerprotate(10, 350, 0.5)") % 360.0).abs() < 0.001);
+        assert!((eval("math.lerprotate(0, 90, 0.5)") - 45.0).abs() < 0.001);
+    }
+
+    #[test]
+    fn constant_expr() {
+        let expr = MolangExpr::constant(42.0);
+        assert_eq!(expr.eval_default(), 42.0);
     }
 }
