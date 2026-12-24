@@ -86,8 +86,14 @@ fn type_index(
         .map_err(|_| "more registered types than an animation holds".to_owned())
 }
 
-/// The folder under each namespace the files are read from.
+/// The folder under each namespace the NeoForge animation files are read from.
 const FOLDER: &str = "neoforge/animations/entity";
+
+/// The folder under each namespace the GeckoLib/Bedrock animation files are read from.
+const GEO_ANIM_FOLDER: &str = "geo/animations";
+
+/// The folder under each namespace the GeckoLib/Bedrock geometry files are read from.
+const GEO_MODEL_FOLDER: &str = "geo/models";
 
 /// The animations of one resource load, by id (`mymod:golem/attack` for
 /// `assets/mymod/neoforge/animations/entity/golem/attack.json`).
@@ -95,10 +101,12 @@ const FOLDER: &str = "neoforge/animations/entity";
 pub struct Animations(BTreeMap<Identifier, Arc<AnimationHolder>>);
 
 impl Animations {
-    /// Every animation file of `source`. A file that doesn't parse is logged with its reason and
-    /// left out; the others load.
+    /// Every animation file of `source`. Reads both NeoForge format
+    /// (`assets/<ns>/neoforge/animations/entity/`) and Bedrock/GeckoLib format
+    /// (`assets/<ns>/geo/animations/`).
     pub fn load(source: &crate::resource_source::ResourceSource) -> Self {
         let mut out = BTreeMap::new();
+        // NeoForge format
         for file in source.list_under("assets", &[FOLDER]) {
             let Some((namespace, path)) = file
                 .strip_prefix("assets/")
@@ -124,12 +132,173 @@ impl Animations {
                 Err(error) => log::warn!("Horizon: animation {id} not loaded: {error}"),
             }
         }
+        // Bedrock/GeckoLib format
+        for file in source.list_under("assets", &[GEO_ANIM_FOLDER]) {
+            let Some((namespace, path)) = file
+                .strip_prefix("assets/")
+                .and_then(|rest| rest.split_once(&format!("/{GEO_ANIM_FOLDER}/")))
+            else {
+                continue;
+            };
+            let Some(path) = path.strip_suffix(".json") else {
+                continue;
+            };
+            let text = match source.read_to_string(&file) {
+                Ok(t) => t,
+                Err(e) => {
+                    log::warn!("Horizon: geo animation {file}: {e}");
+                    continue;
+                }
+            };
+            match horizon_assets::geo_animation::parse(&text) {
+                Ok(geo_file) => {
+                    for (anim_name, anim) in &geo_file.animations {
+                        let anim_path = format!("{path}/{anim_name}");
+                        let Ok(id) = Identifier::from_parts(namespace, &anim_path) else {
+                            log::warn!("Horizon: geo animation {anim_name}: not a valid id");
+                            continue;
+                        };
+                        match geo_animation_to_holder(id.clone(), anim) {
+                            Ok(holder) => {
+                                out.insert(id, Arc::new(holder));
+                            }
+                            Err(e) => {
+                                log::warn!("Horizon: geo animation {id}: {e}");
+                            }
+                        }
+                    }
+                }
+                Err(e) => log::warn!("Horizon: geo animation file {file}: {e}"),
+            }
+        }
         Self(out)
     }
     /// The animation `id`, if a file gave it.
     pub fn get(&self, id: &Identifier) -> Option<&AnimationHolder> {
         self.0.get(id).map(Arc::as_ref)
     }
+}
+
+/// The loaded GeckoLib/Bedrock geometry models, by identifier.
+#[derive(Clone, Debug, Default)]
+pub struct GeoModels(BTreeMap<String, Arc<horizon_assets::geo::GeoModel>>);
+
+impl GeoModels {
+    /// Load all `.geo.json` / `.json` geometry files from `assets/<ns>/geo/models/`.
+    pub fn load(source: &crate::resource_source::ResourceSource) -> Self {
+        let mut out = BTreeMap::new();
+        for file in source.list_under("assets", &[GEO_MODEL_FOLDER]) {
+            if !file.ends_with(".json") {
+                continue;
+            }
+            let text = match source.read_to_string(&file) {
+                Ok(t) => t,
+                Err(e) => {
+                    log::warn!("Horizon: geo model {file}: {e}");
+                    continue;
+                }
+            };
+            match horizon_assets::geo::parse(&text) {
+                Ok(geo_file) => {
+                    for model in geo_file.models {
+                        out.insert(model.identifier.clone(), Arc::new(model));
+                    }
+                }
+                Err(e) => log::warn!("Horizon: geo model {file}: {e}"),
+            }
+        }
+        Self(out)
+    }
+
+    /// Look up a geometry by its identifier (e.g. `geometry.creeper`).
+    pub fn get(&self, identifier: &str) -> Option<&horizon_assets::geo::GeoModel> {
+        self.0.get(identifier).map(Arc::as_ref)
+    }
+}
+
+/// Convert a Bedrock/GeckoLib animation to Horizon's [`AnimationHolder`].
+fn geo_animation_to_holder(
+    id: Identifier,
+    anim: &horizon_assets::geo_animation::GeoAnimation,
+) -> Result<AnimationHolder, String> {
+    use horizon_assets::geo_animation::{KeyframeValue, LerpMode};
+
+    let length = if anim.animation_length > 0.0 {
+        anim.animation_length
+    } else {
+        let mut max = 0.0f32;
+        for bone_anim in anim.bones.values() {
+            for kf in bone_anim
+                .position
+                .iter()
+                .chain(&bone_anim.rotation)
+                .chain(&bone_anim.scale)
+            {
+                max = max.max(kf.time);
+            }
+        }
+        if max <= 0.0 {
+            return Err("animation has no length and no keyframes".into());
+        }
+        max
+    };
+
+    let looping = anim.loop_mode == horizon_assets::geo_animation::LoopMode::Loop;
+
+    let mut bones: Vec<(String, Vec<AnimationChannel>)> = Vec::new();
+
+    for (bone_name, bone_anim) in &anim.bones {
+        let mut channels = Vec::new();
+
+        let channel_data = [
+            (&bone_anim.position, AnimationTarget::Position),
+            (&bone_anim.rotation, AnimationTarget::Rotation),
+            (&bone_anim.scale, AnimationTarget::Scale),
+        ];
+
+        for (kfs, target) in channel_data {
+            if kfs.is_empty() {
+                continue;
+            }
+            let keyframes: Vec<Keyframe> = kfs
+                .iter()
+                .map(|kf| {
+                    let value = match &kf.value {
+                        KeyframeValue::Vector(v) => match target {
+                            AnimationTarget::Position => [v[0], -v[1], v[2]],
+                            AnimationTarget::Rotation => v.map(|d| d * 0.017_453_292),
+                            AnimationTarget::Scale => v.map(|d| d - 1.0),
+                            AnimationTarget::Registered(_) => *v,
+                        },
+                        KeyframeValue::Molang(_) => [0.0; 3],
+                    };
+                    let interpolation = match &kf.lerp_mode {
+                        LerpMode::CatmullRom => Interpolation::CatmullRom,
+                        _ => Interpolation::Linear,
+                    };
+                    Keyframe {
+                        time: kf.time,
+                        pre: value,
+                        post: value,
+                        interpolation,
+                    }
+                })
+                .collect();
+            channels.push(AnimationChannel { target, keyframes });
+        }
+
+        if !channels.is_empty() {
+            bones.push((bone_name.clone(), channels));
+        }
+    }
+
+    Ok(AnimationHolder {
+        id,
+        length,
+        looping,
+        bones,
+        types: Vec::new(),
+    })
 }
 
 /// One animation file: `length` (seconds), optional `loop`, and `animations`, entries of a
