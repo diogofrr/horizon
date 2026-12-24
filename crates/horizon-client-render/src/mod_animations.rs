@@ -693,6 +693,11 @@ fn sample_channel(
         0.0
     };
 
+    // When interpolating between prev→next:
+    // - Use prev's post value (`.value`) as the outgoing value
+    // - Use next's pre value (`.pre_value`) as the incoming value
+    let next_incoming = next.pre_value.as_ref().unwrap_or(&next.value).eval(vars);
+
     match prev.lerp_mode {
         LerpMode::Step => prev.value.eval(vars),
         LerpMode::CatmullRom => {
@@ -702,18 +707,17 @@ fn sample_channel(
                 prev.value.eval(vars)
             };
             let p1 = prev.value.eval(vars);
-            let p2 = next.value.eval(vars);
+            let p2 = next_incoming;
             let p3 = if next_idx < last {
                 keyframes[next_idx + 1].value.eval(vars)
             } else {
-                next.value.eval(vars)
+                next_incoming
             };
             std::array::from_fn(|i| catmull_rom(p0[i], p1[i], p2[i], p3[i], alpha))
         }
         LerpMode::Linear => {
             let a = prev.value.eval(vars);
-            let b = next.value.eval(vars);
-            std::array::from_fn(|i| a[i] + (b[i] - a[i]) * alpha)
+            std::array::from_fn(|i| a[i] + (next_incoming[i] - a[i]) * alpha)
         }
     }
 }
@@ -753,6 +757,13 @@ pub fn entity_state_to_molang(
         is_on_ground: true,
         death_time: living.map_or(0.0, |l| l.death_time),
         partial_tick: entity.partial,
+        is_sneaking: living.is_some_and(|l| l.pose == mod_api::Pose::Crouching),
+        is_swimming: living.is_some_and(|l| l.pose == mod_api::Pose::Swimming),
+        is_sleeping: living.is_some_and(|l| l.pose == mod_api::Pose::Sleeping),
+        is_sprinting: false,
+        ground_speed: living.map_or(0.0, |l| l.walk_animation_speed),
+        modified_move_speed: living.map_or(0.0, |l| l.walk_animation_speed),
+        distance_from_camera: 0.0,
     }
 }
 

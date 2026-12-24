@@ -51,6 +51,16 @@ enum Op {
     MathPi,
     MathRandom,
     MathHermiteBlend,
+    MathExp,
+    MathLn,
+    MathAtan,
+    MathAtan2,
+    MathAsin,
+    MathAcos,
+    MathSign,
+    MathRandomInteger,
+    MathDieRoll,
+    MathDieRollInteger,
 }
 
 /// Variable provider for Molang evaluation: maps `query.*` and `variable.*` names to values.
@@ -160,6 +170,50 @@ impl MolangExpr {
                 Op::MathPi => stack.push(std::f32::consts::PI),
                 Op::MathRandom => stack.push(0.5),
                 Op::MathHermiteBlend => unop(&mut stack, |t| 3.0 * t * t - 2.0 * t * t * t),
+                Op::MathExp => unop(&mut stack, |v| v.exp()),
+                Op::MathLn => unop(&mut stack, |v| if v > 0.0 { v.ln() } else { 0.0 }),
+                Op::MathAtan => unop(&mut stack, |v| v.atan() * 180.0 / std::f32::consts::PI),
+                Op::MathAtan2 => {
+                    binop(&mut stack, |a, b| a.atan2(b) * 180.0 / std::f32::consts::PI)
+                }
+                Op::MathAsin => unop(&mut stack, |v| {
+                    v.clamp(-1.0, 1.0).asin() * 180.0 / std::f32::consts::PI
+                }),
+                Op::MathAcos => unop(&mut stack, |v| {
+                    v.clamp(-1.0, 1.0).acos() * 180.0 / std::f32::consts::PI
+                }),
+                Op::MathSign => unop(&mut stack, |v| {
+                    if v > 0.0 {
+                        1.0
+                    } else if v < 0.0 {
+                        -1.0
+                    } else {
+                        0.0
+                    }
+                }),
+                Op::MathRandomInteger => binop(&mut stack, |lo, hi| {
+                    if lo >= hi {
+                        lo
+                    } else {
+                        ((lo + hi) / 2.0).floor()
+                    }
+                }),
+                Op::MathDieRoll => {
+                    if stack.len() >= 3 {
+                        let hi = stack.pop().unwrap();
+                        let lo = stack.pop().unwrap();
+                        let count = stack.pop().unwrap();
+                        stack.push(count * (lo + hi) / 2.0);
+                    }
+                }
+                Op::MathDieRollInteger => {
+                    if stack.len() >= 3 {
+                        let hi = stack.pop().unwrap();
+                        let lo = stack.pop().unwrap();
+                        let count = stack.pop().unwrap();
+                        stack.push((count * (lo + hi) / 2.0).floor());
+                    }
+                }
             }
         }
         stack.pop().unwrap_or(0.0)
@@ -199,6 +253,13 @@ pub struct EntityMolangState {
     pub is_on_ground: bool,
     pub death_time: f32,
     pub partial_tick: f32,
+    pub is_sneaking: bool,
+    pub is_swimming: bool,
+    pub is_sleeping: bool,
+    pub is_sprinting: bool,
+    pub ground_speed: f32,
+    pub modified_move_speed: f32,
+    pub distance_from_camera: f32,
 }
 
 /// Build a [`VarProvider`] from entity state for Molang evaluation.
@@ -232,6 +293,37 @@ pub fn entity_vars(state: &EntityMolangState) -> VarProvider {
     );
     vars.insert("query.death_time".into(), state.death_time);
     vars.insert("query.partial_tick".into(), state.partial_tick);
+    vars.insert(
+        "query.is_sneaking".into(),
+        if state.is_sneaking { 1.0 } else { 0.0 },
+    );
+    vars.insert(
+        "query.is_swimming".into(),
+        if state.is_swimming { 1.0 } else { 0.0 },
+    );
+    vars.insert(
+        "query.is_sleeping".into(),
+        if state.is_sleeping { 1.0 } else { 0.0 },
+    );
+    vars.insert(
+        "query.is_sprinting".into(),
+        if state.is_sprinting { 1.0 } else { 0.0 },
+    );
+    vars.insert("query.ground_speed".into(), state.ground_speed);
+    vars.insert(
+        "query.modified_move_speed".into(),
+        state.modified_move_speed,
+    );
+    vars.insert(
+        "query.distance_from_camera".into(),
+        state.distance_from_camera,
+    );
+    vars.insert(
+        "query.is_moving".into(),
+        if state.walk_speed > 0.01 { 1.0 } else { 0.0 },
+    );
+    vars.insert("query.target_x_rotation".into(), state.head_x_rot);
+    vars.insert("query.target_y_rotation".into(), state.head_y_rot);
     vars
 }
 
@@ -783,6 +875,72 @@ impl<'a> Parser<'a> {
                 result.push(Op::Pow);
                 Ok(result)
             }
+            "math.exp" => {
+                let ops = self.parse_1_arg()?;
+                let mut result = ops;
+                result.push(Op::MathExp);
+                Ok(result)
+            }
+            "math.ln" => {
+                let ops = self.parse_1_arg()?;
+                let mut result = ops;
+                result.push(Op::MathLn);
+                Ok(result)
+            }
+            "math.atan" => {
+                let ops = self.parse_1_arg()?;
+                let mut result = ops;
+                result.push(Op::MathAtan);
+                Ok(result)
+            }
+            "math.atan2" => {
+                let (a, b) = self.parse_2_args()?;
+                let mut result = a;
+                result.extend(b);
+                result.push(Op::MathAtan2);
+                Ok(result)
+            }
+            "math.asin" => {
+                let ops = self.parse_1_arg()?;
+                let mut result = ops;
+                result.push(Op::MathAsin);
+                Ok(result)
+            }
+            "math.acos" => {
+                let ops = self.parse_1_arg()?;
+                let mut result = ops;
+                result.push(Op::MathAcos);
+                Ok(result)
+            }
+            "math.sign" => {
+                let ops = self.parse_1_arg()?;
+                let mut result = ops;
+                result.push(Op::MathSign);
+                Ok(result)
+            }
+            "math.random_integer" => {
+                let (a, b) = self.parse_2_args()?;
+                let mut result = a;
+                result.extend(b);
+                result.push(Op::MathRandomInteger);
+                Ok(result)
+            }
+            "math.die_roll" => {
+                let (a, b, c) = self.parse_3_args()?;
+                let mut result = a;
+                result.extend(b);
+                result.extend(c);
+                result.push(Op::MathDieRoll);
+                Ok(result)
+            }
+            "math.die_roll_integer" => {
+                let (a, b, c) = self.parse_3_args()?;
+                let mut result = a;
+                result.extend(b);
+                result.extend(c);
+                result.push(Op::MathDieRollInteger);
+                Ok(result)
+            }
             _ => {
                 // Unknown math function: skip args, return 0
                 while self.peek() != Some(&Token::RParen) && self.peek().is_some() {
@@ -947,5 +1105,35 @@ mod tests {
     fn constant_expr() {
         let expr = MolangExpr::constant(42.0);
         assert_eq!(expr.eval_default(), 42.0);
+    }
+
+    #[test]
+    fn extended_math_functions() {
+        assert!((eval("math.exp(0)") - 1.0).abs() < 0.001);
+        assert!((eval("math.exp(1)") - std::f32::consts::E).abs() < 0.01);
+        assert!((eval("math.ln(1)") - 0.0).abs() < 0.001);
+        assert!((eval("math.ln(math.exp(2))") - 2.0).abs() < 0.01);
+        assert_eq!(eval("math.ln(-1)"), 0.0);
+        assert!((eval("math.atan(1)") - 45.0).abs() < 0.01);
+        assert!((eval("math.atan2(1, 1)") - 45.0).abs() < 0.01);
+        assert!((eval("math.asin(1)") - 90.0).abs() < 0.01);
+        assert!((eval("math.acos(1)") - 0.0).abs() < 0.01);
+        assert_eq!(eval("math.sign(5)"), 1.0);
+        assert_eq!(eval("math.sign(-3)"), -1.0);
+        assert_eq!(eval("math.sign(0)"), 0.0);
+    }
+
+    #[test]
+    fn entity_vars_includes_pose_queries() {
+        let state = EntityMolangState {
+            is_sneaking: true,
+            is_swimming: false,
+            walk_speed: 0.5,
+            ..Default::default()
+        };
+        let vars = entity_vars(&state);
+        assert_eq!(vars["query.is_sneaking"], 1.0);
+        assert_eq!(vars["query.is_swimming"], 0.0);
+        assert_eq!(vars["query.is_moving"], 1.0);
     }
 }

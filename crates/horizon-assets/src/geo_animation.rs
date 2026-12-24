@@ -45,10 +45,17 @@ pub struct BoneAnimation {
 }
 
 /// A keyframe on a bone channel.
+///
+/// Bedrock keyframes can have separate `pre` and `post` values for smooth easing:
+/// `pre` is used when interpolating *into* this keyframe (from the previous one),
+/// `post` is used when interpolating *away from* this keyframe (towards the next).
+/// When only one value is given, both are the same.
 #[derive(Clone, Debug)]
 pub struct BoneKeyframe {
     pub time: f32,
     pub value: KeyframeValue,
+    /// Pre-value for approaching this keyframe; `None` means same as `value`.
+    pub pre_value: Option<KeyframeValue>,
     pub lerp_mode: LerpMode,
 }
 
@@ -240,6 +247,7 @@ fn parse_channel(value: Option<&serde_json::Value>) -> Result<Vec<BoneKeyframe>,
         return Ok(vec![BoneKeyframe {
             time: 0.0,
             value: v,
+            pre_value: None,
             lerp_mode: LerpMode::Linear,
         }]);
     }
@@ -250,6 +258,7 @@ fn parse_channel(value: Option<&serde_json::Value>) -> Result<Vec<BoneKeyframe>,
         return Ok(vec![BoneKeyframe {
             time: 0.0,
             value: compile_molang_value(&[expr_str.clone(), expr_str.clone(), expr_str]),
+            pre_value: None,
             lerp_mode: LerpMode::Linear,
         }]);
     }
@@ -274,6 +283,7 @@ fn parse_channel(value: Option<&serde_json::Value>) -> Result<Vec<BoneKeyframe>,
             keyframes.push(BoneKeyframe {
                 time,
                 value: parse_keyframe_value(kf_val),
+                pre_value: None,
                 lerp_mode: LerpMode::Linear,
             });
         } else if let Some(kf_obj) = kf_val.as_object() {
@@ -301,9 +311,13 @@ fn parse_channel(value: Option<&serde_json::Value>) -> Result<Vec<BoneKeyframe>,
                 KeyframeValue::Vector([x, y, z])
             };
 
+            // Read "pre" value if present (Bedrock pre/post easing)
+            let pre_value = kf_obj.get("pre").map(parse_keyframe_value);
+
             keyframes.push(BoneKeyframe {
                 time,
                 value: val,
+                pre_value,
                 lerp_mode,
             });
         }
@@ -566,5 +580,44 @@ mod tests {
         assert_eq!(channels[0].0, Channel::Rotation);
         assert_eq!(channels[0].1.len(), 2);
         assert_eq!(channels[0].1[1].value, [90.0, 0.0, 0.0]);
+    }
+
+    #[test]
+    fn parse_pre_post_keyframe() {
+        let json = r#"{
+            "format_version": "1.8.0",
+            "animations": {
+                "animation.test.prepost": {
+                    "animation_length": 1.0,
+                    "bones": {
+                        "arm": {
+                            "rotation": {
+                                "0.0": [0, 0, 0],
+                                "0.5": {
+                                    "pre": [10, 0, 0],
+                                    "post": [20, 0, 0]
+                                },
+                                "1.0": [30, 0, 0]
+                            }
+                        }
+                    }
+                }
+            }
+        }"#;
+        let file = parse(json).unwrap();
+        let anim = &file.animations["animation.test.prepost"];
+        let arm = &anim.bones["arm"];
+        assert_eq!(arm.rotation.len(), 3);
+        let mid = &arm.rotation[1];
+        assert_eq!(mid.time, 0.5);
+        match &mid.value {
+            KeyframeValue::Vector(v) => assert_eq!(*v, [20.0, 0.0, 0.0]),
+            _ => panic!("post value should be Vector"),
+        }
+        assert!(mid.pre_value.is_some());
+        match mid.pre_value.as_ref().unwrap() {
+            KeyframeValue::Vector(v) => assert_eq!(*v, [10.0, 0.0, 0.0]),
+            _ => panic!("pre value should be Vector"),
+        }
     }
 }
