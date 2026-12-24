@@ -15,6 +15,7 @@ mod portal_parts;
 mod ranged;
 mod recoil;
 pub mod registry;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod rendering;
 pub mod registry_melee;
 mod registry_ranged;
@@ -26,9 +27,11 @@ mod weapons;
 use mod_api::{
     self, AttachmentCodec, AttachmentType, Compound, Flow, Holder, Hooks,
     HostSide, LevelRandomHost, LivingDamagePostEvent, LivingEquipmentChangeEvent,
-    PlayerLoggedInEvent, RegisterEntityRenderersEvent, RegistrationContext,
+    PlayerLoggedInEvent,
     ServerHost, Tag, Text, UseItemOnBlockEvent,
 };
+#[cfg(not(target_arch = "wasm32"))]
+use mod_api::{RegisterEntityRenderersEvent, RegistrationContext};
 use armor::SetBonus;
 use rules::{ResourceKind, ResourceState, SkillKind, SkillState};
 
@@ -349,6 +352,7 @@ impl Hooks for AoA {
         }
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     fn register_entity_renderers(
         &self,
         _context: &RegistrationContext,
