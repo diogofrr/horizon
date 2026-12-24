@@ -61,6 +61,8 @@ enum Op {
     MathRandomInteger,
     MathDieRoll,
     MathDieRollInteger,
+    StoreVar(String),
+    Return,
 }
 
 /// Variable provider for Molang evaluation: maps `query.*` and `variable.*` names to values.
@@ -74,14 +76,14 @@ impl MolangExpr {
         }
     }
 
-    /// Parse a Molang expression string.
+    /// Parse a Molang expression string (may contain `;`-separated statements and `return`).
     pub fn parse(input: &str) -> Result<Self, String> {
         let tokens = tokenize(input)?;
         let mut parser = Parser {
             tokens: &tokens,
             pos: 0,
         };
-        let ops = parser.parse_expr()?;
+        let ops = parser.parse_program()?;
         Ok(Self { ops })
     }
 
@@ -92,6 +94,148 @@ impl MolangExpr {
             match op {
                 Op::Push(v) => stack.push(*v),
                 Op::LoadVar(name) => stack.push(vars.get(name).copied().unwrap_or(0.0)),
+                Op::Add => binop(&mut stack, |a, b| a + b),
+                Op::Sub => binop(&mut stack, |a, b| a - b),
+                Op::Mul => binop(&mut stack, |a, b| a * b),
+                Op::Div => binop(&mut stack, |a, b| if b != 0.0 { a / b } else { 0.0 }),
+                Op::Neg => {
+                    if let Some(v) = stack.last_mut() {
+                        *v = -*v;
+                    }
+                }
+                Op::Mod => binop(&mut stack, |a, b| if b != 0.0 { a % b } else { 0.0 }),
+                Op::Pow => binop(&mut stack, |a, b| a.powf(b)),
+                Op::Eq => binop(
+                    &mut stack,
+                    |a, b| if (a - b).abs() < 1e-7 { 1.0 } else { 0.0 },
+                ),
+                Op::Ne => binop(
+                    &mut stack,
+                    |a, b| if (a - b).abs() >= 1e-7 { 1.0 } else { 0.0 },
+                ),
+                Op::Lt => binop(&mut stack, |a, b| if a < b { 1.0 } else { 0.0 }),
+                Op::Le => binop(&mut stack, |a, b| if a <= b { 1.0 } else { 0.0 }),
+                Op::Gt => binop(&mut stack, |a, b| if a > b { 1.0 } else { 0.0 }),
+                Op::Ge => binop(&mut stack, |a, b| if a >= b { 1.0 } else { 0.0 }),
+                Op::And => binop(
+                    &mut stack,
+                    |a, b| if a != 0.0 && b != 0.0 { 1.0 } else { 0.0 },
+                ),
+                Op::Or => binop(
+                    &mut stack,
+                    |a, b| if a != 0.0 || b != 0.0 { 1.0 } else { 0.0 },
+                ),
+                Op::Not => {
+                    if let Some(v) = stack.last_mut() {
+                        *v = if *v == 0.0 { 1.0 } else { 0.0 };
+                    }
+                }
+                Op::Ternary => {
+                    let else_v = stack.pop().unwrap_or(0.0);
+                    let then_v = stack.pop().unwrap_or(0.0);
+                    let cond = stack.pop().unwrap_or(0.0);
+                    stack.push(if cond != 0.0 { then_v } else { else_v });
+                }
+                Op::MathSin => unop(&mut stack, |v| (v * std::f32::consts::PI / 180.0).sin()),
+                Op::MathCos => unop(&mut stack, |v| (v * std::f32::consts::PI / 180.0).cos()),
+                Op::MathAbs => unop(&mut stack, |v| v.abs()),
+                Op::MathFloor => unop(&mut stack, |v| v.floor()),
+                Op::MathCeil => unop(&mut stack, |v| v.ceil()),
+                Op::MathRound => unop(&mut stack, |v| v.round()),
+                Op::MathSqrt => unop(&mut stack, |v| v.sqrt()),
+                Op::MathMin => binop(&mut stack, |a, b| a.min(b)),
+                Op::MathMax => binop(&mut stack, |a, b| a.max(b)),
+                Op::MathClamp => {
+                    let max = stack.pop().unwrap_or(0.0);
+                    let min = stack.pop().unwrap_or(0.0);
+                    let val = stack.pop().unwrap_or(0.0);
+                    stack.push(val.clamp(min, max));
+                }
+                Op::MathLerp => {
+                    let t = stack.pop().unwrap_or(0.0);
+                    let b = stack.pop().unwrap_or(0.0);
+                    let a = stack.pop().unwrap_or(0.0);
+                    stack.push(a + (b - a) * t);
+                }
+                Op::MathLerpRotate => {
+                    let t = stack.pop().unwrap_or(0.0);
+                    let b = stack.pop().unwrap_or(0.0);
+                    let a = stack.pop().unwrap_or(0.0);
+                    let mut diff = (b - a) % 360.0;
+                    if diff > 180.0 {
+                        diff -= 360.0;
+                    } else if diff < -180.0 {
+                        diff += 360.0;
+                    }
+                    stack.push(a + diff * t);
+                }
+                Op::MathPi => stack.push(std::f32::consts::PI),
+                Op::MathRandom => stack.push(0.5),
+                Op::MathHermiteBlend => unop(&mut stack, |t| 3.0 * t * t - 2.0 * t * t * t),
+                Op::MathExp => unop(&mut stack, |v| v.exp()),
+                Op::MathLn => unop(&mut stack, |v| if v > 0.0 { v.ln() } else { 0.0 }),
+                Op::MathAtan => unop(&mut stack, |v| v.atan() * 180.0 / std::f32::consts::PI),
+                Op::MathAtan2 => {
+                    binop(&mut stack, |a, b| a.atan2(b) * 180.0 / std::f32::consts::PI)
+                }
+                Op::MathAsin => unop(&mut stack, |v| {
+                    v.clamp(-1.0, 1.0).asin() * 180.0 / std::f32::consts::PI
+                }),
+                Op::MathAcos => unop(&mut stack, |v| {
+                    v.clamp(-1.0, 1.0).acos() * 180.0 / std::f32::consts::PI
+                }),
+                Op::MathSign => unop(&mut stack, |v| {
+                    if v > 0.0 {
+                        1.0
+                    } else if v < 0.0 {
+                        -1.0
+                    } else {
+                        0.0
+                    }
+                }),
+                Op::MathRandomInteger => binop(&mut stack, |lo, hi| {
+                    if lo >= hi {
+                        lo
+                    } else {
+                        ((lo + hi) / 2.0).floor()
+                    }
+                }),
+                Op::MathDieRoll => {
+                    if stack.len() >= 3 {
+                        let hi = stack.pop().unwrap();
+                        let lo = stack.pop().unwrap();
+                        let count = stack.pop().unwrap();
+                        stack.push(count * (lo + hi) / 2.0);
+                    }
+                }
+                Op::MathDieRollInteger => {
+                    if stack.len() >= 3 {
+                        let hi = stack.pop().unwrap();
+                        let lo = stack.pop().unwrap();
+                        let count = stack.pop().unwrap();
+                        stack.push((count * (lo + hi) / 2.0).floor());
+                    }
+                }
+                Op::StoreVar(_) | Op::Return => {}
+            }
+        }
+        stack.pop().unwrap_or(0.0)
+    }
+
+    /// Evaluate the expression with mutable variables (supports `v.foo = expr` assignments).
+    pub fn eval_mut(&self, vars: &mut VarProvider) -> f32 {
+        let mut stack: Vec<f32> = Vec::with_capacity(16);
+        for op in &self.ops {
+            match op {
+                Op::Push(v) => stack.push(*v),
+                Op::LoadVar(name) => stack.push(vars.get(name).copied().unwrap_or(0.0)),
+                Op::StoreVar(name) => {
+                    let val = stack.last().copied().unwrap_or(0.0);
+                    vars.insert(name.clone(), val);
+                }
+                Op::Return => {
+                    return stack.pop().unwrap_or(0.0);
+                }
                 Op::Add => binop(&mut stack, |a, b| a + b),
                 Op::Sub => binop(&mut stack, |a, b| a - b),
                 Op::Mul => binop(&mut stack, |a, b| a * b),
@@ -366,6 +510,8 @@ enum Token {
     Or,
     Not,
     Dot,
+    Semicolon,
+    Assign,
 }
 
 fn tokenize(input: &str) -> Result<Vec<Token>, String> {
@@ -375,7 +521,11 @@ fn tokenize(input: &str) -> Result<Vec<Token>, String> {
 
     while i < chars.len() {
         match chars[i] {
-            ' ' | '\t' | '\n' | '\r' | ';' => i += 1,
+            ' ' | '\t' | '\n' | '\r' => i += 1,
+            ';' => {
+                tokens.push(Token::Semicolon);
+                i += 1;
+            }
             '+' => {
                 tokens.push(Token::Plus);
                 i += 1;
@@ -439,7 +589,7 @@ fn tokenize(input: &str) -> Result<Vec<Token>, String> {
                     tokens.push(Token::Eq);
                     i += 2;
                 } else {
-                    tokens.push(Token::Eq);
+                    tokens.push(Token::Assign);
                     i += 1;
                 }
             }
@@ -548,6 +698,66 @@ impl<'a> Parser<'a> {
             Some(tok) if tok == expected => Ok(()),
             other => Err(format!("expected {expected:?}, got {other:?}")),
         }
+    }
+
+    fn parse_program(&mut self) -> Result<Vec<Op>, String> {
+        let mut all_ops = Vec::new();
+        loop {
+            // Skip leading semicolons
+            while self.peek() == Some(&Token::Semicolon) {
+                self.advance();
+            }
+            if self.peek().is_none() {
+                break;
+            }
+            // Check for `return`
+            if matches!(self.peek(), Some(Token::Ident(s)) if s == "return") {
+                self.advance();
+                let expr_ops = self.parse_expr()?;
+                all_ops.extend(expr_ops);
+                all_ops.push(Op::Return);
+                // Skip trailing semicolons
+                while self.peek() == Some(&Token::Semicolon) {
+                    self.advance();
+                }
+                continue;
+            }
+            let stmt_ops = self.parse_statement()?;
+            all_ops.extend(stmt_ops);
+            // Skip semicolons between statements
+            while self.peek() == Some(&Token::Semicolon) {
+                self.advance();
+            }
+        }
+        Ok(all_ops)
+    }
+
+    fn parse_statement(&mut self) -> Result<Vec<Op>, String> {
+        // Check for assignment: `v.name = expr` or `variable.name = expr` or `t.name = expr`
+        // or `temp.name = expr`
+        let save = self.pos;
+        if let Some(Token::Ident(name)) = self.peek().cloned() {
+            let lower = name.to_ascii_lowercase();
+            if lower == "v" || lower == "variable" || lower == "t" || lower == "temp" {
+                self.advance();
+                if self.peek() == Some(&Token::Dot) {
+                    self.advance();
+                    if let Some(Token::Ident(field)) = self.peek().cloned() {
+                        self.advance();
+                        if self.peek() == Some(&Token::Assign) {
+                            self.advance();
+                            let var_name = format!("{lower}.{field}").to_ascii_lowercase();
+                            let mut ops = self.parse_expr()?;
+                            ops.push(Op::StoreVar(var_name));
+                            return Ok(ops);
+                        }
+                    }
+                }
+            }
+            // Not an assignment, backtrack
+            self.pos = save;
+        }
+        self.parse_expr()
     }
 
     fn parse_expr(&mut self) -> Result<Vec<Op>, String> {
@@ -1135,5 +1345,43 @@ mod tests {
         assert_eq!(vars["query.is_sneaking"], 1.0);
         assert_eq!(vars["query.is_swimming"], 0.0);
         assert_eq!(vars["query.is_moving"], 1.0);
+    }
+
+    #[test]
+    fn variable_assignment_and_multi_statement() {
+        let expr = MolangExpr::parse("v.foo = 5; v.bar = v.foo + 3; return v.bar * 2").unwrap();
+        let mut vars: VarProvider = HashMap::new();
+        let result = expr.eval_mut(&mut vars);
+        assert_eq!(result, 16.0);
+        assert_eq!(vars["v.foo"], 5.0);
+        assert_eq!(vars["v.bar"], 8.0);
+    }
+
+    #[test]
+    fn assignment_last_statement_is_return_value() {
+        let expr = MolangExpr::parse("v.x = 42").unwrap();
+        let mut vars: VarProvider = HashMap::new();
+        let result = expr.eval_mut(&mut vars);
+        assert_eq!(result, 42.0);
+        assert_eq!(vars["v.x"], 42.0);
+    }
+
+    #[test]
+    fn return_short_circuits() {
+        let expr = MolangExpr::parse("return 10; v.x = 999").unwrap();
+        let mut vars: VarProvider = HashMap::new();
+        let result = expr.eval_mut(&mut vars);
+        assert_eq!(result, 10.0);
+        assert!(!vars.contains_key("v.x"));
+    }
+
+    #[test]
+    fn temp_variables() {
+        let expr = MolangExpr::parse("t.a = 3; temp.b = t.a * 2; return temp.b").unwrap();
+        let mut vars: VarProvider = HashMap::new();
+        let result = expr.eval_mut(&mut vars);
+        assert_eq!(result, 6.0);
+        assert_eq!(vars["t.a"], 3.0);
+        assert_eq!(vars["temp.b"], 6.0);
     }
 }

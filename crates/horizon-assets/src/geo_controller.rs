@@ -30,10 +30,10 @@ pub struct ControllerState {
     /// Transitions to other states. Each is `(target_state, condition)`.
     /// The first transition whose Molang condition is truthy fires.
     pub transitions: Vec<StateTransition>,
-    /// Molang expression run when entering this state.
-    pub on_entry: Vec<String>,
-    /// Molang expression run when leaving this state.
-    pub on_exit: Vec<String>,
+    /// Molang expressions run when entering this state.
+    pub on_entry: Vec<crate::molang::MolangExpr>,
+    /// Molang expressions run when leaving this state.
+    pub on_exit: Vec<crate::molang::MolangExpr>,
     /// Blend transition time in seconds (default 0).
     pub blend_transition: f32,
 }
@@ -156,8 +156,8 @@ fn parse_state(value: &serde_json::Value) -> Result<ControllerState, String> {
         }
     }
 
-    let on_entry = parse_script_list(obj.get("on_entry"));
-    let on_exit = parse_script_list(obj.get("on_exit"));
+    let on_entry = parse_script_list(obj.get("on_entry"))?;
+    let on_exit = parse_script_list(obj.get("on_exit"))?;
 
     let blend_transition = obj
         .get("blend_transition")
@@ -173,19 +173,23 @@ fn parse_state(value: &serde_json::Value) -> Result<ControllerState, String> {
     })
 }
 
-fn parse_script_list(value: Option<&serde_json::Value>) -> Vec<String> {
+fn parse_script_list(
+    value: Option<&serde_json::Value>,
+) -> Result<Vec<crate::molang::MolangExpr>, String> {
     let Some(value) = value else {
-        return Vec::new();
+        return Ok(Vec::new());
     };
-    if let Some(arr) = value.as_array() {
-        arr.iter()
-            .filter_map(|v| v.as_str().map(str::to_owned))
-            .collect()
+    let strings: Vec<&str> = if let Some(arr) = value.as_array() {
+        arr.iter().filter_map(|v| v.as_str()).collect()
     } else if let Some(s) = value.as_str() {
-        vec![s.to_owned()]
+        vec![s]
     } else {
-        Vec::new()
-    }
+        return Ok(Vec::new());
+    };
+    strings
+        .into_iter()
+        .map(crate::molang::MolangExpr::parse)
+        .collect()
 }
 
 #[cfg(test)]
@@ -273,7 +277,11 @@ mod tests {
         }"#;
         let file = parse(json).unwrap();
         let state = &file.controllers["controller.test"].states["default"];
-        assert_eq!(state.on_entry, vec!["v.attack_time = 0"]);
-        assert_eq!(state.on_exit, vec!["v.attack_time = 0"]);
+        assert_eq!(state.on_entry.len(), 1);
+        assert_eq!(state.on_exit.len(), 1);
+        let mut vars = std::collections::HashMap::new();
+        vars.insert("v.attack_time".to_string(), 5.0f32);
+        state.on_entry[0].eval_mut(&mut vars);
+        assert_eq!(vars["v.attack_time"], 0.0);
     }
 }

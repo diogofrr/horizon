@@ -731,6 +731,24 @@ fn catmull_rom(p0: f32, p1: f32, p2: f32, p3: f32, t: f32) -> f32 {
         + (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * t3)
 }
 
+fn tag_as_f32(tag: Option<&horizon_core::nbt::Tag>) -> Option<f32> {
+    match tag? {
+        horizon_core::nbt::Tag::Float(bits) => Some(f32::from_bits(*bits)),
+        horizon_core::nbt::Tag::Double(bits) => Some(f64::from_bits(*bits) as f32),
+        horizon_core::nbt::Tag::Int(v) => Some(*v as f32),
+        horizon_core::nbt::Tag::Short(v) => Some(*v as f32),
+        horizon_core::nbt::Tag::Byte(v) => Some(*v as f32),
+        _ => None,
+    }
+}
+
+fn tag_as_bool(tag: Option<&horizon_core::nbt::Tag>) -> Option<bool> {
+    match tag? {
+        horizon_core::nbt::Tag::Byte(v) => Some(*v != 0),
+        _ => None,
+    }
+}
+
 /// Build an [`EntityMolangState`] from an [`EntityRenderState`], mapping the entity's
 /// render frame to Molang `query.*` variables for GeckoLib animation evaluation.
 pub fn entity_state_to_molang(
@@ -750,17 +768,17 @@ pub fn entity_state_to_molang(
         walk_speed: living.map_or(0.0, |l| l.walk_animation_speed),
         scale: living.map_or(1.0, |l| l.scale),
         age_scale: living.map_or(1.0, |l| l.age_scale),
-        health: 20.0,
-        max_health: 20.0,
+        health: tag_as_f32(entity.values.get("geckolib:health")).unwrap_or(20.0),
+        max_health: tag_as_f32(entity.values.get("geckolib:max_health")).unwrap_or(20.0),
         is_baby: living.is_some_and(|l| l.is_baby),
         is_in_water: living.is_some_and(|l| l.is_in_water),
-        is_on_ground: true,
+        is_on_ground: tag_as_bool(entity.values.get("geckolib:on_ground")).unwrap_or(true),
         death_time: living.map_or(0.0, |l| l.death_time),
         partial_tick: entity.partial,
         is_sneaking: living.is_some_and(|l| l.pose == mod_api::Pose::Crouching),
         is_swimming: living.is_some_and(|l| l.pose == mod_api::Pose::Swimming),
         is_sleeping: living.is_some_and(|l| l.pose == mod_api::Pose::Sleeping),
-        is_sprinting: false,
+        is_sprinting: tag_as_bool(entity.values.get("geckolib:sprinting")).unwrap_or(false),
         ground_speed: living.map_or(0.0, |l| l.walk_animation_speed),
         modified_move_speed: living.map_or(0.0, |l| l.walk_animation_speed),
         distance_from_camera: 0.0,
@@ -885,13 +903,17 @@ impl mod_api::EntityRenderer for GeckoLibEntityRenderer {
         let mut root = self.layer.bake_root();
 
         let molang_state = entity_state_to_molang(entity);
-        let vars = horizon_assets::molang::entity_vars(&molang_state);
+        let mut vars = horizon_assets::molang::entity_vars(&molang_state);
         let elapsed = entity.age / 20.0;
 
         // Apply animations from controllers (state machines)
         for controller in &self.controllers {
             let state_name = evaluate_controller_state(controller, &vars);
             if let Some(state) = controller.states.get(state_name) {
+                // Run on_entry scripts (they can set variables used by animations)
+                for expr in &state.on_entry {
+                    expr.eval_mut(&mut vars);
+                }
                 for state_anim in &state.animations {
                     if let Some(anim) = self.animations_by_name.get(&state_anim.name) {
                         let blend = state_anim.blend_value.eval(&vars);
