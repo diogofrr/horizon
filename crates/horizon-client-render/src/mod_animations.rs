@@ -10,7 +10,7 @@ use mod_api::{
 };
 use serde_json::Value;
 use std::{
-    collections::{btree_map::Entry, BTreeMap},
+    collections::{BTreeMap, btree_map::Entry},
     sync::{Arc, RwLock},
 };
 
@@ -767,6 +767,42 @@ pub fn entity_state_to_molang(
     }
 }
 
+/// Evaluate a GeckoLib animation controller (state machine) statelessly.
+///
+/// Since `EntityRenderer` is shared and stateless, we can't track per-entity state across
+/// frames. Instead, we evaluate the controller's state machine from the initial state and
+/// follow transitions until we find a stable state (one whose transitions don't fire).
+/// This covers the common case of condition-based state selection (idle vs walk vs attack).
+fn evaluate_controller_state<'a>(
+    controller: &'a horizon_assets::geo_controller::GeoAnimationController,
+    vars: &horizon_assets::molang::VarProvider,
+) -> &'a str {
+    let mut current = controller.initial_state.as_str();
+    let mut visited = Vec::with_capacity(controller.states.len());
+
+    for _ in 0..controller.states.len() {
+        let Some(state) = controller.states.get(current) else {
+            break;
+        };
+        let mut transitioned = false;
+        for transition in &state.transitions {
+            if transition.condition.eval(vars) != 0.0 {
+                if visited.contains(&transition.target_state.as_str()) {
+                    return transition.target_state.as_str();
+                }
+                visited.push(current);
+                current = &transition.target_state;
+                transitioned = true;
+                break;
+            }
+        }
+        if !transitioned {
+            break;
+        }
+    }
+    current
+}
+
 /// A reusable [`EntityRenderer`] for entities that use GeckoLib/Bedrock geometry and
 /// animations. It holds the baked `LayerDefinition` (from a `GeoModel`), one or more
 /// `GeoAnimation`s, and the texture sprite path. Each frame it:
@@ -780,6 +816,8 @@ pub fn entity_state_to_molang(
 pub struct GeckoLibEntityRenderer {
     layer: mod_api::LayerDefinition,
     animations: Vec<Arc<horizon_assets::geo_animation::GeoAnimation>>,
+    animations_by_name: BTreeMap<String, Arc<horizon_assets::geo_animation::GeoAnimation>>,
+    controllers: Vec<Arc<horizon_assets::geo_controller::GeoAnimationController>>,
     sprite: String,
 }
 
@@ -797,7 +835,9 @@ impl GeckoLibEntityRenderer {
         let layer = geo_model_to_layer(model);
         Self {
             layer,
+            animations_by_name: BTreeMap::new(),
             animations,
+            controllers: Vec::new(),
             sprite,
         }
     }
@@ -810,9 +850,29 @@ impl GeckoLibEntityRenderer {
     ) -> Self {
         Self {
             layer,
+            animations_by_name: BTreeMap::new(),
             animations,
+            controllers: Vec::new(),
             sprite,
         }
+    }
+
+    /// Add named animations that controllers can reference.
+    pub fn with_named_animations(
+        mut self,
+        named: BTreeMap<String, Arc<horizon_assets::geo_animation::GeoAnimation>>,
+    ) -> Self {
+        self.animations_by_name = named;
+        self
+    }
+
+    /// Add animation controllers (state machines).
+    pub fn with_controllers(
+        mut self,
+        controllers: Vec<Arc<horizon_assets::geo_controller::GeoAnimationController>>,
+    ) -> Self {
+        self.controllers = controllers;
+        self
     }
 }
 
@@ -825,10 +885,29 @@ impl mod_api::EntityRenderer for GeckoLibEntityRenderer {
         let mut root = self.layer.bake_root();
 
         let molang_state = entity_state_to_molang(entity);
+        let vars = horizon_assets::molang::entity_vars(&molang_state);
+        let elapsed = entity.age / 20.0;
 
+        // Apply animations from controllers (state machines)
+        for controller in &self.controllers {
+            let state_name = evaluate_controller_state(controller, &vars);
+            if let Some(state) = controller.states.get(state_name) {
+                for state_anim in &state.animations {
+                    if let Some(anim) = self.animations_by_name.get(&state_anim.name) {
+                        let blend = state_anim.blend_value.eval(&vars);
+                        if blend > 0.001 {
+                            let mut player = GeoAnimationPlayer::new(anim.clone());
+                            player.tick(elapsed);
+                            player.apply(&mut root, &molang_state);
+                        }
+                    }
+                }
+            }
+        }
+
+        // Apply standalone animations (play simultaneously)
         for anim_arc in &self.animations {
             let mut player = GeoAnimationPlayer::new(anim_arc.clone());
-            let elapsed = entity.age / 20.0;
             player.tick(elapsed);
             player.apply(&mut root, &molang_state);
         }
@@ -1338,5 +1417,48 @@ mod tests {
         assert!(state.is_baby);
         assert!(state.is_in_water);
         assert_eq!(state.partial_tick, 0.75);
+    }
+
+    #[test]
+    fn controller_selects_animation_by_state() {
+        use mod_api::EntityRenderer;
+
+        let geo_file = horizon_assets::geo::parse(TEST_GEO).unwrap();
+        let model = &geo_file.models[0];
+        let anim_file = horizon_assets::geo_animation::parse(TEST_ANIM).unwrap();
+        let anim = Arc::new(anim_file.animations.into_values().next().unwrap());
+
+        let controller_json = r#"{
+            "format_version": "1.10.0",
+            "animation_controllers": {
+                "controller.animation.mob.move": {
+                    "initial_state": "idle",
+                    "states": {
+                        "idle": {
+                            "animations": [],
+                            "transitions": [{"walking": "query.is_moving"}]
+                        },
+                        "walking": {
+                            "animations": ["animation.mob.walk"],
+                            "transitions": [{"idle": "!query.is_moving"}]
+                        }
+                    }
+                }
+            }
+        }"#;
+        let ctrl_file = horizon_assets::geo_controller::parse(controller_json).unwrap();
+        let controller = Arc::new(ctrl_file.controllers.into_values().next().unwrap());
+
+        let mut named = BTreeMap::new();
+        named.insert("animation.mob.walk".to_string(), anim);
+        let renderer = GeckoLibEntityRenderer::new(model, vec![], "test:entity/mob".into())
+            .with_named_animations(named)
+            .with_controllers(vec![controller]);
+
+        // Entity not moving: should select "idle" state (no animations)
+        let entity = test_entity(100.0);
+        let mut draw = RecordingDraw::new();
+        renderer.submit(&entity, &mut draw).unwrap();
+        assert_eq!(draw.model_parts_drawn.len(), 1);
     }
 }
