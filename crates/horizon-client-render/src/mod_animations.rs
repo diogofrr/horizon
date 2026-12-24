@@ -218,10 +218,7 @@ impl GeoModels {
     /// Convert a GeckoLib/Bedrock geometry to a [`LayerDefinition`] that the existing entity
     /// renderer pipeline can bake and draw. Bedrock models use world-space pivots (+Y up);
     /// the conversion flips to Java Edition's part-relative frame (+Y down).
-    pub fn to_layer(
-        &self,
-        identifier: &str,
-    ) -> Option<mod_api::LayerDefinition> {
+    pub fn to_layer(&self, identifier: &str) -> Option<mod_api::LayerDefinition> {
         self.get(identifier).map(geo_model_to_layer)
     }
 }
@@ -230,9 +227,7 @@ impl GeoModels {
 /// from its bones. Each bone becomes a named child part under the root (or its parent bone).
 fn geo_model_to_layer(model: &horizon_assets::geo::GeoModel) -> mod_api::LayerDefinition {
     use horizon_assets::geo::GeoUv;
-    use mod_api::{
-        CubeDeformation, CubeListBuilder, MeshDefinition, PartId, PartPose,
-    };
+    use mod_api::{CubeDeformation, CubeListBuilder, MeshDefinition, PartId, PartPose};
 
     let mut mesh = MeshDefinition::new();
     let root = mesh.root();

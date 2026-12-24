@@ -85,14 +85,26 @@ impl MolangExpr {
                 }
                 Op::Mod => binop(&mut stack, |a, b| if b != 0.0 { a % b } else { 0.0 }),
                 Op::Pow => binop(&mut stack, |a, b| a.powf(b)),
-                Op::Eq => binop(&mut stack, |a, b| if (a - b).abs() < 1e-7 { 1.0 } else { 0.0 }),
-                Op::Ne => binop(&mut stack, |a, b| if (a - b).abs() >= 1e-7 { 1.0 } else { 0.0 }),
+                Op::Eq => binop(
+                    &mut stack,
+                    |a, b| if (a - b).abs() < 1e-7 { 1.0 } else { 0.0 },
+                ),
+                Op::Ne => binop(
+                    &mut stack,
+                    |a, b| if (a - b).abs() >= 1e-7 { 1.0 } else { 0.0 },
+                ),
                 Op::Lt => binop(&mut stack, |a, b| if a < b { 1.0 } else { 0.0 }),
                 Op::Le => binop(&mut stack, |a, b| if a <= b { 1.0 } else { 0.0 }),
                 Op::Gt => binop(&mut stack, |a, b| if a > b { 1.0 } else { 0.0 }),
                 Op::Ge => binop(&mut stack, |a, b| if a >= b { 1.0 } else { 0.0 }),
-                Op::And => binop(&mut stack, |a, b| if a != 0.0 && b != 0.0 { 1.0 } else { 0.0 }),
-                Op::Or => binop(&mut stack, |a, b| if a != 0.0 || b != 0.0 { 1.0 } else { 0.0 }),
+                Op::And => binop(
+                    &mut stack,
+                    |a, b| if a != 0.0 && b != 0.0 { 1.0 } else { 0.0 },
+                ),
+                Op::Or => binop(
+                    &mut stack,
+                    |a, b| if a != 0.0 || b != 0.0 { 1.0 } else { 0.0 },
+                ),
                 Op::Not => {
                     if let Some(v) = stack.last_mut() {
                         *v = if *v == 0.0 { 1.0 } else { 0.0 };
@@ -135,8 +147,7 @@ impl MolangExpr {
 
     /// Evaluate with no variables (all queries return 0).
     pub fn eval_default(&self) -> f32 {
-        static EMPTY: std::sync::LazyLock<VarProvider> =
-            std::sync::LazyLock::new(HashMap::new);
+        static EMPTY: std::sync::LazyLock<VarProvider> = std::sync::LazyLock::new(HashMap::new);
         self.eval(&EMPTY)
     }
 }
@@ -147,7 +158,7 @@ fn binop(stack: &mut Vec<f32>, f: impl FnOnce(f32, f32) -> f32) {
     stack.push(f(a, b));
 }
 
-fn unop(stack: &mut Vec<f32>, f: impl FnOnce(f32) -> f32) {
+fn unop(stack: &mut [f32], f: impl FnOnce(f32) -> f32) {
     if let Some(v) = stack.last_mut() {
         *v = f(*v);
     }
@@ -190,8 +201,14 @@ fn tokenize(input: &str) -> Result<Vec<Token>, String> {
     while i < chars.len() {
         match chars[i] {
             ' ' | '\t' | '\n' | '\r' | ';' => i += 1,
-            '+' => { tokens.push(Token::Plus); i += 1; }
-            '-' => { tokens.push(Token::Minus); i += 1; }
+            '+' => {
+                tokens.push(Token::Plus);
+                i += 1;
+            }
+            '-' => {
+                tokens.push(Token::Minus);
+                i += 1;
+            }
             '*' => {
                 if i + 1 < chars.len() && chars[i + 1] == '*' {
                     tokens.push(Token::Caret);
@@ -201,12 +218,30 @@ fn tokenize(input: &str) -> Result<Vec<Token>, String> {
                     i += 1;
                 }
             }
-            '/' => { tokens.push(Token::Slash); i += 1; }
-            '%' => { tokens.push(Token::Percent); i += 1; }
-            '^' => { tokens.push(Token::Caret); i += 1; }
-            '(' => { tokens.push(Token::LParen); i += 1; }
-            ')' => { tokens.push(Token::RParen); i += 1; }
-            ',' => { tokens.push(Token::Comma); i += 1; }
+            '/' => {
+                tokens.push(Token::Slash);
+                i += 1;
+            }
+            '%' => {
+                tokens.push(Token::Percent);
+                i += 1;
+            }
+            '^' => {
+                tokens.push(Token::Caret);
+                i += 1;
+            }
+            '(' => {
+                tokens.push(Token::LParen);
+                i += 1;
+            }
+            ')' => {
+                tokens.push(Token::RParen);
+                i += 1;
+            }
+            ',' => {
+                tokens.push(Token::Comma);
+                i += 1;
+            }
             '?' => {
                 if i + 1 < chars.len() && chars[i + 1] == '?' {
                     tokens.push(Token::Or);
@@ -216,8 +251,14 @@ fn tokenize(input: &str) -> Result<Vec<Token>, String> {
                     i += 1;
                 }
             }
-            ':' => { tokens.push(Token::Colon); i += 1; }
-            '.' => { tokens.push(Token::Dot); i += 1; }
+            ':' => {
+                tokens.push(Token::Colon);
+                i += 1;
+            }
+            '.' => {
+                tokens.push(Token::Dot);
+                i += 1;
+            }
             '=' => {
                 if i + 1 < chars.len() && chars[i + 1] == '=' {
                     tokens.push(Token::Eq);
@@ -278,7 +319,9 @@ fn tokenize(input: &str) -> Result<Vec<Token>, String> {
                     i += 1;
                 }
                 let s: String = chars[start..i].iter().collect();
-                tokens.push(Token::Num(s.parse().map_err(|_| format!("bad number: {s}"))?));
+                tokens.push(Token::Num(
+                    s.parse().map_err(|_| format!("bad number: {s}"))?,
+                ));
             }
             c if c.is_ascii_alphabetic() || c == '_' => {
                 let start = i;
@@ -294,7 +337,9 @@ fn tokenize(input: &str) -> Result<Vec<Token>, String> {
                 while i < chars.len() && chars[i] != '\'' {
                     i += 1;
                 }
-                if i < chars.len() { i += 1; }
+                if i < chars.len() {
+                    i += 1;
+                }
                 tokens.push(Token::Num(0.0));
             }
             c => return Err(format!("unexpected char: {c}")),
@@ -317,7 +362,9 @@ impl<'a> Parser<'a> {
 
     fn advance(&mut self) -> Option<&Token> {
         let tok = self.tokens.get(self.pos);
-        if tok.is_some() { self.pos += 1; }
+        if tok.is_some() {
+            self.pos += 1;
+        }
         tok
     }
 
@@ -649,7 +696,9 @@ impl<'a> Parser<'a> {
                 // Unknown math function: skip args, return 0
                 while self.peek() != Some(&Token::RParen) && self.peek().is_some() {
                     self.parse_expr()?;
-                    if self.peek() == Some(&Token::Comma) { self.advance(); }
+                    if self.peek() == Some(&Token::Comma) {
+                        self.advance();
+                    }
                 }
                 self.expect(&Token::RParen)?;
                 Ok(vec![Op::Push(0.0)])
@@ -750,7 +799,10 @@ mod tests {
 
     #[test]
     fn query_variables() {
-        assert_eq!(eval_with("query.anim_time * 100", &[("query.anim_time", 1.5)]), 150.0);
+        assert_eq!(
+            eval_with("query.anim_time * 100", &[("query.anim_time", 1.5)]),
+            150.0
+        );
         assert_eq!(eval_with("query.anim_time", &[]), 0.0);
     }
 
