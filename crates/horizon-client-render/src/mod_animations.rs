@@ -727,6 +727,117 @@ fn catmull_rom(p0: f32, p1: f32, p2: f32, p3: f32, t: f32) -> f32 {
         + (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * t3)
 }
 
+/// Build an [`EntityMolangState`] from an [`EntityRenderState`], mapping the entity's
+/// render frame to Molang `query.*` variables for GeckoLib animation evaluation.
+pub fn entity_state_to_molang(
+    entity: &mod_api::EntityRenderState,
+) -> horizon_assets::molang::EntityMolangState {
+    let living = entity.living;
+    horizon_assets::molang::EntityMolangState {
+        anim_time: entity.age / 20.0,
+        life_time: entity.age / 20.0,
+        head_x_rot: living.map_or(0.0, |l| l.x_rot),
+        head_y_rot: living.map_or(0.0, |l| l.y_rot),
+        body_x_rot: entity.pitch,
+        body_y_rot: living.map_or(entity.yaw, |l| l.body_rot),
+        yaw: entity.yaw,
+        pitch: entity.pitch,
+        walk_position: living.map_or(0.0, |l| l.walk_animation_pos),
+        walk_speed: living.map_or(0.0, |l| l.walk_animation_speed),
+        scale: living.map_or(1.0, |l| l.scale),
+        age_scale: living.map_or(1.0, |l| l.age_scale),
+        health: 20.0,
+        max_health: 20.0,
+        is_baby: living.is_some_and(|l| l.is_baby),
+        is_in_water: living.is_some_and(|l| l.is_in_water),
+        is_on_ground: true,
+        death_time: living.map_or(0.0, |l| l.death_time),
+        partial_tick: entity.partial,
+    }
+}
+
+/// A reusable [`EntityRenderer`] for entities that use GeckoLib/Bedrock geometry and
+/// animations. It holds the baked `LayerDefinition` (from a `GeoModel`), one or more
+/// `GeoAnimation`s, and the texture sprite path. Each frame it:
+///
+/// 1. Bakes a fresh `ModelPart` tree from the layer definition
+/// 2. Ticks and applies all active animations via [`GeoAnimationPlayer`]
+/// 3. Draws the animated tree with `draw.model_part()`
+///
+/// Because `EntityRenderer` is `Send + Sync` and shared across entities of the same type,
+/// this renderer bakes a fresh `ModelPart` from the stored `LayerDefinition` per frame.
+pub struct GeckoLibEntityRenderer {
+    layer: mod_api::LayerDefinition,
+    animations: Vec<Arc<horizon_assets::geo_animation::GeoAnimation>>,
+    sprite: String,
+}
+
+impl GeckoLibEntityRenderer {
+    /// Create a renderer from a parsed `GeoModel` and optional animations.
+    ///
+    /// - `model`: the parsed Bedrock geometry (e.g. from `GeoModels::get()`)
+    /// - `animations`: the animations to play (all play simultaneously, as GeckoLib does)
+    /// - `sprite`: the texture sprite path (e.g. `"mymod:entity/my_mob"`)
+    pub fn new(
+        model: &horizon_assets::geo::GeoModel,
+        animations: Vec<Arc<horizon_assets::geo_animation::GeoAnimation>>,
+        sprite: String,
+    ) -> Self {
+        let layer = geo_model_to_layer(model);
+        Self {
+            layer,
+            animations,
+            sprite,
+        }
+    }
+
+    /// Create a renderer from an already-built `LayerDefinition`.
+    pub fn from_layer(
+        layer: mod_api::LayerDefinition,
+        animations: Vec<Arc<horizon_assets::geo_animation::GeoAnimation>>,
+        sprite: String,
+    ) -> Self {
+        Self {
+            layer,
+            animations,
+            sprite,
+        }
+    }
+}
+
+impl mod_api::EntityRenderer for GeckoLibEntityRenderer {
+    fn submit(
+        &self,
+        entity: &mod_api::EntityRenderState,
+        draw: &mut dyn mod_api::BlockEntityDrawContext,
+    ) -> Result<(), String> {
+        let mut root = self.layer.bake_root();
+
+        let molang_state = entity_state_to_molang(entity);
+
+        for anim_arc in &self.animations {
+            let mut player = GeoAnimationPlayer::new(anim_arc.clone());
+            let elapsed = entity.age / 20.0;
+            player.tick(elapsed);
+            player.apply(&mut root, &molang_state);
+        }
+
+        if entity.living.is_some() {
+            draw.push();
+            draw.scale([1.0, -1.0, -1.0]);
+            draw.translate([0.0, -1.501, 0.0]);
+        }
+
+        draw.model_part(&root, &self.sprite, 0xFF_FFFF);
+
+        if entity.living.is_some() {
+            draw.pop();
+        }
+
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -970,5 +1081,251 @@ mod tests {
         assert_eq!(arm_x_rot(&first), FRAC_PI_4);
         let edited = SWING.replace("[90, 0, -45]", "[180, 0, 0]");
         assert_eq!(arm_x_rot(&Animations::load(&source(&edited))), FRAC_PI_2);
+    }
+
+    /// A minimal draw context that records what was drawn, for testing
+    /// [`GeckoLibEntityRenderer`].
+    struct RecordingDraw {
+        model_parts_drawn: Vec<(String, u32)>,
+        transforms: Vec<String>,
+    }
+
+    impl RecordingDraw {
+        fn new() -> Self {
+            Self {
+                model_parts_drawn: Vec::new(),
+                transforms: Vec::new(),
+            }
+        }
+    }
+
+    impl mod_api::BlockEntityDrawContext for RecordingDraw {
+        fn push(&mut self) {
+            self.transforms.push("push".into());
+        }
+        fn pop(&mut self) {
+            self.transforms.push("pop".into());
+        }
+        fn translate(&mut self, by: [f32; 3]) {
+            self.transforms
+                .push(format!("translate({},{},{})", by[0], by[1], by[2]));
+        }
+        fn scale(&mut self, by: [f32; 3]) {
+            self.transforms
+                .push(format!("scale({},{},{})", by[0], by[1], by[2]));
+        }
+        fn model_part(&mut self, _part: &mod_api::ModelPart, sprite: &str, tint: u32) -> bool {
+            self.model_parts_drawn.push((sprite.to_owned(), tint));
+            true
+        }
+        fn partial(&self) -> f32 {
+            0.5
+        }
+        fn game_time(&self) -> i64 {
+            100
+        }
+        fn animation_time(&self) -> f64 {
+            5.0
+        }
+        fn light(&self) -> u32 {
+            0xF000F0
+        }
+    }
+
+    /// A simple cube geometry for testing.
+    const TEST_GEO: &str = r#"{
+        "format_version": "1.14.0",
+        "minecraft:geometry": [{
+            "description": {
+                "identifier": "geometry.test_mob",
+                "texture_width": 64,
+                "texture_height": 64
+            },
+            "bones": [
+                {
+                    "name": "body",
+                    "pivot": [0, 12, 0],
+                    "cubes": [{"origin": [-4, 8, -2], "size": [8, 8, 4], "uv": [0, 16]}]
+                },
+                {
+                    "name": "head",
+                    "parent": "body",
+                    "pivot": [0, 24, 0],
+                    "cubes": [{"origin": [-4, 24, -4], "size": [8, 8, 8], "uv": [0, 0]}]
+                }
+            ]
+        }]
+    }"#;
+
+    /// A simple head-nod animation for testing.
+    const TEST_ANIM: &str = r#"{
+        "format_version": "1.8.0",
+        "animations": {
+            "animation.test_mob.idle": {
+                "animation_length": 2.0,
+                "loop": true,
+                "bones": {
+                    "head": {
+                        "rotation": {
+                            "0.0": [0, 0, 0],
+                            "1.0": [15, 0, 0],
+                            "2.0": [0, 0, 0]
+                        }
+                    }
+                }
+            }
+        }
+    }"#;
+
+    use mod_api::__private::built;
+
+    fn test_entity(age: f32) -> mod_api::EntityRenderState {
+        built::EntityRenderState {
+            id: 1,
+            partial: 0.5,
+            age,
+            yaw: 0.0,
+            pitch: 0.0,
+            living: None,
+            item: None,
+            values: Default::default(),
+        }
+        .into()
+    }
+
+    fn test_living_entity(age: f32) -> mod_api::EntityRenderState {
+        let living: mod_api::LivingRenderState = built::LivingRenderState {
+            body_rot: 90.0,
+            y_rot: 0.0,
+            x_rot: 0.0,
+            death_time: 0.0,
+            walk_animation_pos: 0.0,
+            walk_animation_speed: 0.0,
+            scale: 1.0,
+            age_scale: 1.0,
+            is_upside_down: false,
+            is_baby: false,
+            is_in_water: false,
+            has_red_overlay: false,
+            pose: mod_api::Pose::Standing,
+            bed_orientation: None,
+        }
+        .into();
+        built::EntityRenderState {
+            id: 1,
+            partial: 0.5,
+            age,
+            yaw: 90.0,
+            pitch: 0.0,
+            living: Some(living),
+            item: None,
+            values: Default::default(),
+        }
+        .into()
+    }
+
+    #[test]
+    fn geckolib_renderer_submits_model_part_with_sprite_and_tint() {
+        use mod_api::EntityRenderer;
+
+        let geo_file = horizon_assets::geo::parse(TEST_GEO).unwrap();
+        let model = &geo_file.models[0];
+        let renderer = GeckoLibEntityRenderer::new(model, vec![], "test:entity/mob".into());
+        let entity = test_entity(100.0);
+        let mut draw = RecordingDraw::new();
+        renderer.submit(&entity, &mut draw).unwrap();
+        assert_eq!(draw.model_parts_drawn.len(), 1);
+        assert_eq!(draw.model_parts_drawn[0].0, "test:entity/mob");
+        assert_eq!(draw.model_parts_drawn[0].1, 0xFF_FFFF);
+        assert!(
+            draw.transforms.is_empty(),
+            "non-living entity: no model frame transform"
+        );
+    }
+
+    #[test]
+    fn geckolib_renderer_applies_living_entity_transforms() {
+        use mod_api::EntityRenderer;
+
+        let geo_file = horizon_assets::geo::parse(TEST_GEO).unwrap();
+        let model = &geo_file.models[0];
+        let renderer = GeckoLibEntityRenderer::new(model, vec![], "test:entity/mob".into());
+        let entity = test_living_entity(100.0);
+        let mut draw = RecordingDraw::new();
+        renderer.submit(&entity, &mut draw).unwrap();
+        assert_eq!(draw.model_parts_drawn.len(), 1);
+        assert!(
+            draw.transforms.contains(&"push".to_string()),
+            "living entity push/pop"
+        );
+        assert!(
+            draw.transforms.contains(&"pop".to_string()),
+            "living entity push/pop"
+        );
+        assert!(
+            draw.transforms.contains(&"scale(1,-1,-1)".to_string()),
+            "y-flip for living entity"
+        );
+    }
+
+    #[test]
+    fn geckolib_renderer_with_animation_does_not_error() {
+        use mod_api::EntityRenderer;
+
+        let geo_file = horizon_assets::geo::parse(TEST_GEO).unwrap();
+        let model = &geo_file.models[0];
+        let anim_file = horizon_assets::geo_animation::parse(TEST_ANIM).unwrap();
+        let anim = anim_file.animations.into_values().next().unwrap();
+        let renderer =
+            GeckoLibEntityRenderer::new(model, vec![Arc::new(anim)], "test:entity/mob".into());
+        let entity = test_entity(20.0);
+        let mut draw = RecordingDraw::new();
+        let result = renderer.submit(&entity, &mut draw);
+        assert!(result.is_ok());
+        assert_eq!(draw.model_parts_drawn.len(), 1);
+    }
+
+    #[test]
+    fn entity_state_to_molang_maps_living_fields() {
+        let living: mod_api::LivingRenderState = built::LivingRenderState {
+            body_rot: 30.0,
+            y_rot: 15.0,
+            x_rot: -5.0,
+            death_time: 0.0,
+            walk_animation_pos: 3.5,
+            walk_animation_speed: 0.8,
+            scale: 1.5,
+            age_scale: 0.5,
+            is_upside_down: false,
+            is_baby: true,
+            is_in_water: true,
+            has_red_overlay: false,
+            pose: mod_api::Pose::Standing,
+            bed_orientation: None,
+        }
+        .into();
+        let entity: mod_api::EntityRenderState = built::EntityRenderState {
+            id: 1,
+            partial: 0.75,
+            age: 200.0,
+            yaw: 45.0,
+            pitch: -10.0,
+            living: Some(living),
+            item: None,
+            values: Default::default(),
+        }
+        .into();
+        let state = entity_state_to_molang(&entity);
+        assert_eq!(state.anim_time, 200.0 / 20.0);
+        assert_eq!(state.head_x_rot, -5.0);
+        assert_eq!(state.head_y_rot, 15.0);
+        assert_eq!(state.body_y_rot, 30.0);
+        assert_eq!(state.walk_position, 3.5);
+        assert_eq!(state.walk_speed, 0.8);
+        assert_eq!(state.scale, 1.5);
+        assert_eq!(state.age_scale, 0.5);
+        assert!(state.is_baby);
+        assert!(state.is_in_water);
+        assert_eq!(state.partial_tick, 0.75);
     }
 }
