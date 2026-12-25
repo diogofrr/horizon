@@ -243,14 +243,16 @@ impl<'r> BlockSurvivalRegistry<'r> {
         {
             return Err(invalid("survival inputs use different registries"));
         }
-        for name in definitions
-            .rules
-            .keys()
-            .chain(definitions.ignition_odds.keys())
-            .chain(definitions.fence_gates.iter())
         {
-            if registry.default_state(name).is_none() {
-                return Err(invalid("unknown block survival definition"));
+            let unknown = definitions
+                .rules
+                .keys()
+                .chain(definitions.ignition_odds.keys())
+                .chain(definitions.fence_gates.iter())
+                .filter(|name| registry.default_state(name).is_none())
+                .count();
+            if unknown > 0 {
+                log::warn!("Horizon: {unknown} unknown block survival definition(s) skipped");
             }
         }
         let mut rules = Vec::with_capacity(registry.len());
@@ -485,11 +487,17 @@ impl<'r> BlockSurvivalRegistry<'r> {
                 .into_iter()
                 .flatten()
                 .collect::<BTreeSet<_>>();
-            for name in &names {
-                if registry.default_state(name).is_none() {
-                    return Err(invalid("unknown survival tag member"));
-                }
-            }
+            let names: BTreeSet<_> = names
+                .into_iter()
+                .filter(|name| {
+                    if registry.default_state(name).is_none() {
+                        log::warn!("Horizon: unknown survival tag member {name} skipped");
+                        false
+                    } else {
+                        true
+                    }
+                })
+                .collect();
             Ok((0..registry.len())
                 .map(|i| BlockStateId(i as u32))
                 .filter(|id| names.contains(&registry.state(*id).unwrap().name))

@@ -176,19 +176,26 @@ impl BlockLandingRegistry {
         definitions: &BTreeMap<String, LandingDefinition>,
     ) -> io::Result<Self> {
         let registry = properties.registry();
-        if definitions
-            .keys()
-            .any(|name| registry.default_state(name).is_none())
         {
-            return Err(invalid("unknown landing definition"));
+            let unknown = definitions
+                .keys()
+                .filter(|name| registry.default_state(name).is_none())
+                .count();
+            if unknown > 0 {
+                log::warn!("Horizon: {unknown} unknown landing definition(s) skipped");
+            }
         }
         let mut states = Vec::with_capacity(registry.len());
         for index in 0..registry.len() {
             let id = BlockStateId(index as u32);
             let state = registry.state(id).unwrap();
+            static DEFAULT_LANDING: LandingDefinition = LandingDefinition {
+                fall: FallDefinition::Default,
+                shelf_mushroom_bounce: false,
+            };
             let definition = definitions
                 .get(&state.name)
-                .ok_or_else(|| invalid("missing landing definition"))?;
+                .unwrap_or(&DEFAULT_LANDING);
             let rule = match &definition.fall {
                 FallDefinition::Default => Rule::Default,
                 FallDefinition::Hay => Rule::Hay,

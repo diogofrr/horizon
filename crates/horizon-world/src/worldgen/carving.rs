@@ -31,13 +31,18 @@ impl CarvingBlocks {
         registry: &BlockRegistry,
         uncarvable: &BTreeSet<String>,
     ) -> Result<Self, TerrainError> {
-        for name in uncarvable.iter().map(String::as_str).chain([
-            "minecraft:grass_block",
-            "minecraft:mycelium",
-            "minecraft:dirt",
-        ]) {
+        for name in ["minecraft:grass_block", "minecraft:mycelium", "minecraft:dirt"] {
             if registry.default_state(name).is_none() {
                 return Err(TerrainError::InvalidState);
+            }
+        }
+        {
+            let unknown = uncarvable
+                .iter()
+                .filter(|name| registry.default_state(name).is_none())
+                .count();
+            if unknown > 0 {
+                log::warn!("Horizon: {unknown} unknown uncarvable block(s) skipped");
             }
         }
         let flags = (0..registry.len())

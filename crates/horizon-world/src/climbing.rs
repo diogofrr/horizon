@@ -101,8 +101,15 @@ impl<'r> ClimbingRegistry<'r> {
         glide_through: &BTreeSet<String>,
     ) -> io::Result<Self> {
         for names in [trapdoors, climbable, glide_through] {
-            if names.iter().any(|n| registry.default_state(n).is_none()) {
-                return Err(invalid("unknown climbing block member"));
+            let unknown: Vec<_> = names
+                .iter()
+                .filter(|n| registry.default_state(n).is_none())
+                .collect();
+            if !unknown.is_empty() {
+                log::warn!(
+                    "Horizon: {} unknown climbing block member(s) skipped",
+                    unknown.len()
+                );
             }
         }
         let mut states = Vec::with_capacity(registry.len());

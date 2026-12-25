@@ -92,9 +92,14 @@ impl<'r> BlockPlacementBindings<'r> {
         if !std::ptr::eq(registry, properties.registry()) {
             return Err(invalid("placement properties use another registry"));
         }
-        for name in double_plants.iter().chain(mossy_carpets) {
-            if registry.default_state(name).is_none() {
-                return Err(invalid("unknown placement definition"));
+        {
+            let unknown = double_plants
+                .iter()
+                .chain(mossy_carpets)
+                .filter(|name| registry.default_state(name).is_none())
+                .count();
+            if unknown > 0 {
+                log::warn!("Horizon: {unknown} unknown placement definition(s) skipped");
             }
         }
         let default = |name: &str| {

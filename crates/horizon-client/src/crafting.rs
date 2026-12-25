@@ -1612,16 +1612,22 @@ fn check_recipe_types<'a>(
         match serializer {
             Some(serializer) => match mod_kinds::recipe_type(name, serializer) {
                 Ok(reading) => readings.push(Some(reading)),
-                Err(err) => errors.push(err),
+                Err(err) => {
+                    log::warn!("Horizon: recipe type error (skipping): {err}");
+                    readings.push(None);
+                    errors.push(err);
+                }
             },
             None => readings.push(None),
         }
     }
-    if errors.is_empty() {
-        Ok(readings)
-    } else {
-        Err(errors.join("\n").into())
+    if !errors.is_empty() {
+        log::warn!(
+            "Horizon: {} recipe type(s) could not be resolved",
+            errors.len()
+        );
     }
+    Ok(readings)
 }
 
 impl ResolvedSources {
@@ -2278,7 +2284,13 @@ impl Recipes {
             }
         }
         if !errors.is_empty() {
-            return Err(errors.join("\n").into());
+            if root.join("horizon-mod-content.stamp").is_file() {
+                for e in &errors {
+                    log::warn!("Horizon: mod recipe skipped: {e}");
+                }
+            } else {
+                return Err(errors.join("\n").into());
+            }
         }
         let curses = crate::items::load_tags(root, "enchantment", overlay)?
             .remove("minecraft:curse")

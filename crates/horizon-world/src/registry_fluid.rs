@@ -29,8 +29,12 @@ impl<'r> FluidRegistry<'r> {
         ice: &BTreeSet<String>,
     ) -> io::Result<Self> {
         for names in [blocks_flow, ice] {
-            if names.iter().any(|n| registry.default_state(n).is_none()) {
-                return Err(invalid("unknown fluid block member"));
+            let unknown = names
+                .iter()
+                .filter(|n| registry.default_state(n).is_none())
+                .count();
+            if unknown > 0 {
+                log::warn!("Horizon: {unknown} unknown fluid block member(s) skipped");
             }
         }
         let states = (0..registry.len())

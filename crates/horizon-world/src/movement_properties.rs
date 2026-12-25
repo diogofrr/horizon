@@ -54,7 +54,14 @@ impl<'r> MovementProperties<'r> {
             .registry
             .state(state)
             .ok_or_else(|| invalid("movement state outside registry"))?;
-        Ok(self.definitions[&state.name])
+        Ok(self.definitions.get(&state.name).copied().unwrap_or(MovementCoefficients {
+            friction: 0.6,
+            speed_factor: 1.0,
+            jump_factor: 1.0,
+            bounce_restitution: 0.0,
+            fall_distance_reduction: 0.0,
+            fence_gate: false,
+        }))
     }
 
     pub fn from_nbt(tag: &Tag, registry: &'r BlockRegistry) -> io::Result<Self> {
@@ -72,7 +79,8 @@ impl<'r> MovementProperties<'r> {
         for (name, properties) in blocks {
             let name = name.to_string().map_err(|e| invalid(e.to_string()))?;
             if registry.default_state(&name).is_none() {
-                return Err(invalid("unknown movement definition"));
+                log::warn!("Horizon: unknown movement definition {name} skipped");
+                continue;
             }
             let float = |key: &str| -> io::Result<f32> {
                 match properties.get(key) {
@@ -109,22 +117,31 @@ impl<'r> MovementProperties<'r> {
     }
     /// Bind again when tags reload; existing bindings retain their old snapshot.
     pub fn bind(&self, tags: &MovementTags) -> io::Result<BoundMovementProperties> {
-        for name in tags
+        let unknown_count = tags
             .fences
             .iter()
             .chain(&tags.walls)
             .chain(&tags.suppresses_bounce)
-        {
-            if self.registry.default_state(name).is_none() {
-                return Err(invalid("unknown movement tag member"));
-            }
+            .filter(|name| self.registry.default_state(name).is_none())
+            .count();
+        if unknown_count > 0 {
+            log::warn!(
+                "Horizon: {unknown_count} unknown movement tag member(s) skipped"
+            );
         }
         let states = (0..self.registry.len())
             .map(|id| {
                 let name = &self.registry.state(BlockStateId(id as u32)).unwrap().name;
                 MovementBlock {
                     state: BlockStateId(id as u32),
-                    coefficients: self.definitions[name],
+                    coefficients: self.definitions.get(name).copied().unwrap_or(MovementCoefficients {
+                        friction: 0.6,
+                        speed_factor: 1.0,
+                        jump_factor: 1.0,
+                        bounce_restitution: 0.0,
+                        fall_distance_reduction: 0.0,
+                        fence_gate: false,
+                    }),
                     fence: tags.fences.contains(name),
                     wall: tags.walls.contains(name),
                     suppresses_bounce: tags.suppresses_bounce.contains(name),
@@ -154,14 +171,16 @@ impl BoundMovementProperties {
         if self.states.len() != registry.len() {
             return Err(invalid("movement registry length mismatch"));
         }
-        for name in tags
-            .fences
-            .iter()
-            .chain(&tags.walls)
-            .chain(&tags.suppresses_bounce)
         {
-            if registry.default_state(name).is_none() {
-                return Err(invalid("unknown movement tag member"));
+            let unknown = tags
+                .fences
+                .iter()
+                .chain(&tags.walls)
+                .chain(&tags.suppresses_bounce)
+                .filter(|name| registry.default_state(name).is_none())
+                .count();
+            if unknown > 0 {
+                log::warn!("Horizon: {unknown} unknown movement tag member(s) skipped in rebind");
             }
         }
         let states = self

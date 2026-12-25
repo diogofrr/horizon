@@ -145,7 +145,8 @@ impl<'r> BlockPropertiesRegistry<'r> {
                 return Err(invalid("invalid block definition flags"));
             };
             if registry.default_state(&name).is_none() {
-                return Err(invalid("unknown block definition properties"));
+                log::warn!("Horizon: unknown block definition {name} skipped");
+                continue;
             }
             definitions.insert(
                 name,

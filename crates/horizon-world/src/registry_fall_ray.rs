@@ -35,12 +35,16 @@ impl<'s, 'r> FallRayRegistry<'s, 'r> {
         water_fluids: &BTreeSet<String>,
     ) -> io::Result<Self> {
         let registry = interactions.registry();
-        if reset_blocks
+        let orig_len = reset_blocks.len();
+        let reset_blocks: BTreeSet<String> = reset_blocks
             .iter()
-            .any(|name| registry.default_state(name).is_none())
-        {
-            return Err(invalid("unknown fall-reset block tag member"));
+            .filter(|name| registry.default_state(name).is_some())
+            .cloned()
+            .collect();
+        if reset_blocks.len() < orig_len {
+            log::warn!("Horizon: some fall-reset block tag members are unknown (skipped)");
         }
+        let reset_blocks = &reset_blocks;
         let mut water_mask = 0;
         for name in water_fluids {
             water_mask |= FluidKind::from_name(name)

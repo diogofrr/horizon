@@ -43,21 +43,25 @@ impl<'r> SuffocationRegistry<'r> {
         causes_suffocation: &BTreeSet<String>,
     ) -> io::Result<Self> {
         let registry = collisions.registry();
-        if definitions
-            .keys()
-            .chain(causes_suffocation)
-            .any(|name| registry.default_state(name).is_none())
         {
-            return Err(invalid("unknown suffocation definition or tag member"));
+            let unknown = definitions
+                .keys()
+                .chain(causes_suffocation)
+                .filter(|name| registry.default_state(name).is_none())
+                .count();
+            if unknown > 0 {
+                log::warn!("Horizon: {unknown} unknown suffocation definition or tag member(s) skipped");
+            }
         }
         let mut full_shapes = HashMap::new();
         let mut rules = Vec::with_capacity(registry.len());
         for index in 0..registry.len() {
             let id = BlockStateId(index as u32);
             let state = registry.state(id).unwrap();
-            let definition = definitions
-                .get(&state.name)
-                .ok_or_else(|| invalid("missing suffocation definition"))?;
+            let definition = match definitions.get(&state.name) {
+                Some(d) => d,
+                None => &SuffocationDefinition::Always,
+            };
             let rule = match definition {
                 SuffocationDefinition::Always => Rule::Constant(true),
                 SuffocationDefinition::Never => Rule::Constant(false),

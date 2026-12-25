@@ -20,11 +20,11 @@ impl Game<'_> {
             for workstation in &definition.workstations {
                 let name = workstation.block.to_string();
                 if self.pack.assets.registry.default_state(&name).is_none() {
-                    return Err(format!(
-                        "mod {owner}, profession {}: unknown workstation block {name}",
+                    log::warn!(
+                        "Horizon: mod {owner}, profession {}: unknown workstation block {name} (skipped)",
                         definition.key.0
-                    )
-                    .into());
+                    );
+                    continue;
                 }
                 let states: Vec<_> = (0..self.pack.assets.registry.len())
                     .filter_map(|index| {
