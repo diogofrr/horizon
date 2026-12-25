@@ -40,6 +40,8 @@ horizon-friends = { path = "../horizon-friends" }
 # Horizon mods: sandboxed WebAssembly components, off unless installed and turned on (docs/mods.md).
 # Their runtime is the `mods` feature.
 horizon-mod-package = { path = "../horizon-mod-package", default-features = false, features = ["index"] }
+horizon-engine-slots = { path = "../horizon-engine-slots" }
+mod_platform = { package = "horizon-mod-api", path = "../horizon-mod-api" }
 # Prebuilt native mods (`.hnmod` libraries, docs/android-mods.md): where the game opens them.
 horizon-native-abi = { path = "../horizon-native-abi", features = ["host"] }
 wgpu = { version = "31.0.1", default-features = false, features = ["std", "vulkan", "metal", "wgsl", "naga-ir"] }

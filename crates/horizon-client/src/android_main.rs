@@ -85,6 +85,26 @@ fn android_main(app: AndroidApp) {
         }
     }
     log::info!("CPU: {:?} fast cores of {}", horizon_threads::fast_core_count(), std::thread::available_parallelism().map_or(0, |n| n.get()));
+    // Platform socket: main_with installs it on desktop; Android skips main_with.
+    if let Err(error) = mod_platform::__private::initialize() {
+        log::error!("Horizon: mod instrumentation unavailable: {error}");
+    }
+    if let Err(error) = horizon_engine_slots::install_platform(horizon_engine_slots::Platform {
+        install_packages: mod_platform::__private::install_packages,
+        install_registration_data: mod_platform::__private::install_registration_data,
+        install_parts: mod_platform::__private::install_parts,
+        profiler_is_enabled: mod_platform::__private::profiler::is_enabled,
+        profiler_start: mod_platform::__private::profiler::start,
+        profiler_stop: mod_platform::__private::profiler::stop,
+        profiler_summary: mod_platform::__private::profiler::summary,
+        profiler_firefox_profile: mod_platform::__private::profiler::firefox_profile,
+        profiler_rotate: mod_platform::__private::profiler::rotate,
+        profiler_trace_set: mod_platform::__private::profiler::trace_set,
+        profiler_trace_take: mod_platform::__private::profiler::trace_take,
+        profiler_set_turn: mod_platform::__private::profiler::set_turn,
+    }) {
+        log::error!("Horizon: {error}");
+    }
     let _ = game::ANDROID_APP.set(app.clone());
     // A panic here is already in the crash report (crash::install). Catch it so the activity is
     // still finished below: a NativeActivity whose loop died shows a dead window otherwise.
