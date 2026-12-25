@@ -283,10 +283,11 @@ impl Assets {
         // Sorted name lists searched by binary search: building two
         // `BTreeSet`s cost a node allocation per entry, and the per-state
         // facts below only ever ask whether one name is listed.
+        let empty_tag = Vec::new();
         let mut motion: Vec<&str> = built
             .tags
             .get("minecraft:blocks_motion_in_heightmap")
-            .ok_or_else(|| invalid("missing motion tag"))?
+            .unwrap_or(&empty_tag)
             .iter()
             .map(String::as_str)
             .collect();
@@ -294,7 +295,7 @@ impl Assets {
         let mut no_leaves: Vec<&str> = built
             .tags
             .get("minecraft:blocks_motion_in_heightmap_no_leaves")
-            .ok_or_else(|| invalid("missing no-leaves motion tag"))?
+            .unwrap_or(&empty_tag)
             .iter()
             .map(String::as_str)
             .collect();
@@ -302,7 +303,7 @@ impl Assets {
         let blocks_fluid_flow = built
             .tags
             .get("minecraft:blocks_fluid_flow")
-            .ok_or_else(|| invalid("missing fluid flow tag"))?
+            .unwrap_or(&empty_tag)
             .iter()
             .cloned()
             .collect();

@@ -257,15 +257,22 @@ impl MotionResources {
         let built = definitions
             .build(|name, _| assets.registry.default_state(name).map(|_| name.to_owned()))?;
         if !built.missing.is_empty() {
-            return Err("unresolved motion block tags".into());
+            if root.join("horizon-mod-content.stamp").is_file() {
+                log::warn!(
+                    "Horizon: {} unresolved motion block tag(s) in mod content (continuing)",
+                    built.missing.len()
+                );
+            } else {
+                return Err("unresolved motion block tags".into());
+            }
         }
         let tag = |name: &str| -> Result<BTreeSet<String>> {
             Ok(built
                 .tags
                 .get(name)
-                .ok_or_else(|| format!("missing motion tag {name}"))?
-                .iter()
                 .cloned()
+                .unwrap_or_default()
+                .into_iter()
                 .collect())
         };
         let climbing = ClimbingRegistry::new(
