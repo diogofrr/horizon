@@ -650,7 +650,18 @@ pub fn run_android() -> crate::Result<()> {
     install_client_hooks();
     raise_open_file_limit();
     let native = horizon_mod_package::runtime::Runtime::default();
-    let packages = horizon_mod_package::selection::StartupPackages::read(&[]);
+    let game_dir = std::env::var("HORIZON_HOME")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|_| std::path::PathBuf::from("."));
+    let installed: Vec<_> =
+        horizon_mod_package::find(&game_dir.join(horizon_mod_package::mod_list::DIR))
+            .into_iter()
+            .chain(horizon_mod_package::find(
+                &game_dir.join(horizon_mod_package::mod_list::NATIVE_DIR),
+            ))
+            .collect();
+    log::info!("Horizon: found {} mod package(s)", installed.len());
+    let packages = horizon_mod_package::selection::StartupPackages::read(&installed);
     let command = std::process::Command::new("horizon");
     let launch = LaunchArguments::for_command(&command)?;
     runtime_environment::capture(&launch);
