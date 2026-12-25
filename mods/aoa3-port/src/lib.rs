@@ -277,6 +277,9 @@ impl Hooks for AoA {
 
         if event.kind.starts_with("aoa3:") {
             mob_ai::tick_brain(host, event.kind, event.entity);
+            if mob_ai::is_boss(event.kind) {
+                mob_ai::tick_boss(host, event.kind, event.entity);
+            }
         }
     }
 
