@@ -266,7 +266,19 @@ impl Assets {
         let built =
             definitions.build(|name, _| registry.default_state(name).map(|_| name.to_owned()))?;
         if !built.missing.is_empty() {
-            return Err(invalid("unresolved block tags").into());
+            // Mods can add block tags that reference blocks not yet in the
+            // registry. Log the gap and continue instead of refusing the
+            // whole resource set — the missing blocks just won't have
+            // render-side tag membership.
+            let has_mods = root.join("horizon-mod-content.stamp").is_file();
+            if has_mods {
+                log::warn!(
+                    "Horizon: {} unresolved block tag(s) in mod content (continuing)",
+                    built.missing.len()
+                );
+            } else {
+                return Err(invalid("unresolved block tags").into());
+            }
         }
         // Sorted name lists searched by binary search: building two
         // `BTreeSet`s cost a node allocation per entry, and the per-state
