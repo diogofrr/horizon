@@ -62,12 +62,13 @@ fn android_main(app: AndroidApp) {
     let _ = std::fs::create_dir_all(app_home.join("..").join("cache"));
     let _ = std::env::set_current_dir(&home);
     // The folders players drop things into, ready in the Files app's Horizon root.
-    for dir in ["saves", "resourcepacks", "mods", "shaderpacks"] {
+    for dir in ["saves", "resourcepacks", "mods", "shaderpacks", "horizon-mods"] {
         let _ = std::fs::create_dir_all(home.join(dir));
     }
     logging::init(&home, "Render thread");
     log::info!("Horizon {} (Android) home {}", crash::version(), home.display());
     crash::install(home.clone(), "client");
+    android_auto_setup(&home);
     if let Some(internal) = app.internal_data_path() {
         apply_vulkan_driver(&internal);
         apply_safe_mode(&internal, &home);
@@ -120,6 +121,163 @@ fn android_main(app: AndroidApp) {
     // Quit Game only leaves the native loop. Finish the activity or the next
     // launch resumes a dead window (black, then it minimizes).
     game::finish_activity();
+}
+
+/// Auto-setup for mods and resource packs on Android: enable found mods in
+/// `horizon-mods.txt`, activate resource packs in `options.txt`, and clean
+/// stale world locks from previous crashes.
+fn android_auto_setup(home: &std::path::Path) {
+    // 1. Auto-enable any .hmod files found in horizon-mods/
+    let mods_dir = home.join("horizon-mods");
+    if let Ok(entries) = std::fs::read_dir(&mods_dir) {
+        let mod_ids: Vec<String> = entries
+            .flatten()
+            .filter(|e| {
+                e.path()
+                    .extension()
+                    .is_some_and(|ext| ext == "hmod")
+            })
+            .filter_map(|e| {
+                let bytes = std::fs::read(e.path()).ok()?;
+                let cursor = std::io::Cursor::new(bytes);
+                let mut zip = zip::ZipArchive::new(cursor).ok()?;
+                let toml_text = {
+                    let mut f = zip.by_name("horizon-mod.toml").ok()?;
+                    let mut s = String::new();
+                    std::io::Read::read_to_string(&mut f, &mut s).ok()?;
+                    s
+                };
+                toml_text
+                    .lines()
+                    .find(|l| l.starts_with("id"))
+                    .and_then(|l| l.split('"').nth(1))
+                    .map(|s| s.to_owned())
+            })
+            .collect();
+        if !mod_ids.is_empty() {
+            let mods_txt = home.join("horizon-mods.txt");
+            let existing = std::fs::read_to_string(&mods_txt).unwrap_or_default();
+            let mut lines: Vec<String> = existing.lines().map(|l| l.to_owned()).collect();
+            for id in &mod_ids {
+                let key = format!("mod.{id}:");
+                if !lines.iter().any(|l| l.starts_with(&key)) {
+                    lines.push(format!("mod.{id}:true"));
+                    log::info!("Horizon: auto-enabled mod {id}");
+                }
+            }
+            let _ = std::fs::write(&mods_txt, lines.join("\n") + "\n");
+            log::info!(
+                "Horizon: {} mod(s) in horizon-mods/, horizon-mods.txt has {} entries",
+                mod_ids.len(),
+                lines.len()
+            );
+        }
+    }
+
+    // 2. Auto-activate resource packs from resourcepacks/
+    let rp_dir = home.join("resourcepacks");
+    if let Ok(entries) = std::fs::read_dir(&rp_dir) {
+        let packs: Vec<String> = entries
+            .flatten()
+            .filter(|e| {
+                let p = e.path();
+                p.extension().is_some_and(|ext| ext == "zip")
+                    || (p.is_dir() && p.join("pack.mcmeta").is_file())
+            })
+            .filter_map(|e| e.file_name().into_string().ok())
+            .collect();
+        if !packs.is_empty() {
+            let options_path = home.join("options.txt");
+            let options_text = std::fs::read_to_string(&options_path).unwrap_or_default();
+            let mut need_write = false;
+            let mut new_options = options_text.clone();
+            for pack in &packs {
+                let entry = format!("file/{pack}");
+                if !options_text.contains(&entry) {
+                    need_write = true;
+                    log::info!("Horizon: auto-activating resource pack {pack}");
+                }
+            }
+            if need_write {
+                let pack_entries: Vec<String> = std::iter::once("\"vanilla\"".to_owned())
+                    .chain(packs.iter().map(|p| format!("\"file/{p}\"")))
+                    .collect();
+                let pack_line = format!("resourcePacks:[{}]", pack_entries.join(","));
+                if new_options.contains("resourcePacks:") {
+                    let mut result = String::new();
+                    for line in new_options.lines() {
+                        if line.starts_with("resourcePacks:") {
+                            result.push_str(&pack_line);
+                        } else {
+                            result.push_str(line);
+                        }
+                        result.push('\n');
+                    }
+                    new_options = result;
+                } else {
+                    new_options.push_str(&pack_line);
+                    new_options.push('\n');
+                }
+                let _ = std::fs::write(&options_path, &new_options);
+            }
+            log::info!("Horizon: {} resource pack(s) in resourcepacks/", packs.len());
+        }
+    }
+
+    // 3. Clean stale session.lock files from crashed worlds
+    let saves_dir = home.join("saves");
+    if let Ok(entries) = std::fs::read_dir(&saves_dir) {
+        for entry in entries.flatten() {
+            let lock = entry.path().join("session.lock");
+            if lock.is_file() {
+                let _ = std::fs::remove_file(&lock);
+                log::info!(
+                    "Horizon: cleaned stale session.lock in {}",
+                    entry.file_name().to_string_lossy()
+                );
+            }
+        }
+    }
+
+    // 4. Write a debug summary to horizon-debug.txt
+    let debug_path = home.join("horizon-debug.txt");
+    let mut debug = String::new();
+    debug.push_str(&format!(
+        "Horizon Debug — {}\n",
+        chrono::Local::now().format("%Y-%m-%d %H:%M:%S")
+    ));
+    debug.push_str(&format!("Home: {}\n\n", home.display()));
+    debug.push_str("=== horizon-mods/ ===\n");
+    if let Ok(entries) = std::fs::read_dir(home.join("horizon-mods")) {
+        for e in entries.flatten() {
+            debug.push_str(&format!("  {}\n", e.file_name().to_string_lossy()));
+        }
+    }
+    debug.push_str("\n=== resourcepacks/ ===\n");
+    if let Ok(entries) = std::fs::read_dir(home.join("resourcepacks")) {
+        for e in entries.flatten() {
+            debug.push_str(&format!("  {}\n", e.file_name().to_string_lossy()));
+        }
+    }
+    debug.push_str("\n=== horizon-mods.txt ===\n");
+    if let Ok(text) = std::fs::read_to_string(home.join("horizon-mods.txt")) {
+        debug.push_str(&text);
+    } else {
+        debug.push_str("(not found)\n");
+    }
+    debug.push_str("\n=== options.txt (resourcePacks) ===\n");
+    if let Ok(text) = std::fs::read_to_string(home.join("options.txt")) {
+        for line in text.lines() {
+            if line.starts_with("resourcePacks:") {
+                debug.push_str(line);
+                debug.push('\n');
+            }
+        }
+    } else {
+        debug.push_str("(not found)\n");
+    }
+    let _ = std::fs::write(&debug_path, &debug);
+    log::info!("Horizon: debug summary written to horizon-debug.txt");
 }
 
 /// `vulkan-driver.txt` in internal storage (Profile -> Graphics driver, experimental) names a
