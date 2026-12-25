@@ -90,13 +90,22 @@ impl SessionLock {
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
             Err(err) => return Err(err),
         };
-        try_lock(&file).map_err(|_| {
-            io::Error::other(format!(
+        match try_lock(&file) {
+            Ok(()) => Ok(Some(Self(file))),
+            #[cfg(target_os = "android")]
+            Err(_) => {
+                drop(file);
+                let _ = fs::remove_file(&path);
+                let file = Self::open_file(&path, true)?;
+                let _ = try_lock(&file);
+                Ok(Some(Self(file)))
+            }
+            #[cfg(not(target_os = "android"))]
+            Err(_) => Err(io::Error::other(format!(
                 "{} is already open in another instance",
                 world.display()
-            ))
-        })?;
-        Ok(Some(Self(file)))
+            ))),
+        }
     }
 
     pub fn acquire(world: &Path) -> io::Result<Self> {
@@ -104,12 +113,26 @@ impl SessionLock {
         fs::create_dir_all(world)?;
         let path = world.join("session.lock");
         let mut file = Self::open_file(&path, true)?;
-        try_lock(&file).map_err(|_| {
-            io::Error::other(format!(
-                "{} is already open in another instance",
-                world.display()
-            ))
-        })?;
+        match try_lock(&file) {
+            Ok(()) => {}
+            #[cfg(target_os = "android")]
+            Err(_) => {
+                // Android shared storage (FUSE) often refuses fcntl/flock with
+                // EACCES even when no other instance holds the lock. Drop the
+                // handle, delete the stale file, and recreate it.
+                drop(file);
+                let _ = fs::remove_file(&path);
+                file = Self::open_file(&path, true)?;
+                let _ = try_lock(&file);
+            }
+            #[cfg(not(target_os = "android"))]
+            Err(_) => {
+                return Err(io::Error::other(format!(
+                    "{} is already open in another instance",
+                    world.display()
+                )));
+            }
+        }
         file.set_len(0)?;
         file.write_all(&[0x26, 0x03])?;
         file.flush()?;

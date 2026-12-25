@@ -194,36 +194,37 @@ fn android_auto_setup(home: &std::path::Path) {
         if !packs.is_empty() {
             let options_path = home.join("options.txt");
             let options_text = std::fs::read_to_string(&options_path).unwrap_or_default();
-            let mut need_write = false;
-            let mut new_options = options_text.clone();
-            for pack in &packs {
-                let entry = format!("file/{pack}");
-                if !options_text.contains(&entry) {
-                    need_write = true;
-                    log::info!("Horizon: auto-activating resource pack {pack}");
+            // Build the expected resourcePacks line with all found packs
+            let pack_entries: Vec<String> = std::iter::once("\"vanilla\"".to_owned())
+                .chain(packs.iter().map(|p| format!("\"file/{p}\"")))
+                .collect();
+            let pack_line = format!("resourcePacks:[{}]", pack_entries.join(","));
+            // Check if the current resourcePacks line already has all packs
+            let current_rp = options_text
+                .lines()
+                .find(|l| l.starts_with("resourcePacks:"))
+                .unwrap_or("");
+            if current_rp != pack_line {
+                for pack in &packs {
+                    log::info!("Horizon: ensuring resource pack {pack} is active");
                 }
-            }
-            if need_write {
-                let pack_entries: Vec<String> = std::iter::once("\"vanilla\"".to_owned())
-                    .chain(packs.iter().map(|p| format!("\"file/{p}\"")))
-                    .collect();
-                let pack_line = format!("resourcePacks:[{}]", pack_entries.join(","));
-                if new_options.contains("resourcePacks:") {
-                    let mut result = String::new();
-                    for line in new_options.lines() {
-                        if line.starts_with("resourcePacks:") {
-                            result.push_str(&pack_line);
-                        } else {
-                            result.push_str(line);
-                        }
-                        result.push('\n');
+                let mut new_options = String::new();
+                let mut replaced = false;
+                for line in options_text.lines() {
+                    if line.starts_with("resourcePacks:") {
+                        new_options.push_str(&pack_line);
+                        replaced = true;
+                    } else {
+                        new_options.push_str(line);
                     }
-                    new_options = result;
-                } else {
+                    new_options.push('\n');
+                }
+                if !replaced {
                     new_options.push_str(&pack_line);
                     new_options.push('\n');
                 }
                 let _ = std::fs::write(&options_path, &new_options);
+                log::info!("Horizon: options.txt updated with {} resource pack(s)", packs.len());
             }
             log::info!("Horizon: {} resource pack(s) in resourcepacks/", packs.len());
         }
