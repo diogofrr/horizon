@@ -47,9 +47,14 @@ fn android_main(app: AndroidApp) {
             std::env::set_var("HORIZON_RESOURCES", home.join("resources"));
         }
         std::env::set_var("HOME", &home);
-        if let Some(internal) = app.internal_data_path() {
-            std::env::set_var("HORIZON_CACHE", internal.join("horizon-cache"));
-        }
+        let cache_base = app
+            .internal_data_path()
+            .unwrap_or_else(|| home.join(".horizon-internal"));
+        std::env::set_var("HORIZON_CACHE", cache_base.join("horizon-cache"));
+        log::info!(
+            "Horizon: cache at {}",
+            cache_base.join("horizon-cache").display()
+        );
         std::env::set_var("TMPDIR", app.internal_data_path().unwrap_or(home.clone()).join("tmp"));
         // `spikes.txt` in the game folder (a number of milliseconds) turns on HORIZON_SPIKES:
         // frames slower than that log their timings, without a debug build.
@@ -224,7 +229,14 @@ fn android_auto_setup(home: &std::path::Path) {
         }
     }
 
-    // 3. Clean stale session.lock files from crashed worlds
+    // 3. Remove stale .horizon-cache from shared storage (permission denied there)
+    let old_cache = home.join(".horizon-cache");
+    if old_cache.is_dir() {
+        log::info!("Horizon: removing old .horizon-cache from shared storage");
+        let _ = std::fs::remove_dir_all(&old_cache);
+    }
+
+    // 4. Clean stale session.lock files from crashed worlds
     let saves_dir = home.join("saves");
     if let Ok(entries) = std::fs::read_dir(&saves_dir) {
         for entry in entries.flatten() {
@@ -239,14 +251,20 @@ fn android_auto_setup(home: &std::path::Path) {
         }
     }
 
-    // 4. Write a debug summary to horizon-debug.txt
+    // 5. Write a debug summary to horizon-debug.txt
     let debug_path = home.join("horizon-debug.txt");
     let mut debug = String::new();
     debug.push_str(&format!(
         "Horizon Debug — {}\n",
         chrono::Local::now().format("%Y-%m-%d %H:%M:%S")
     ));
-    debug.push_str(&format!("Home: {}\n\n", home.display()));
+    debug.push_str(&format!("Home: {}\n", home.display()));
+    if let Ok(cache) = std::env::var("HORIZON_CACHE") {
+        debug.push_str(&format!("Cache: {cache}\n"));
+    } else {
+        debug.push_str("Cache: NOT SET\n");
+    }
+    debug.push('\n');
     debug.push_str("=== horizon-mods/ ===\n");
     if let Ok(entries) = std::fs::read_dir(home.join("horizon-mods")) {
         for e in entries.flatten() {
