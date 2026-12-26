@@ -836,7 +836,7 @@ pub(crate) fn folder_with(
                 Source::Dir(path)
             } else if path
                 .extension()
-                .is_some_and(|e| e.eq_ignore_ascii_case("zip"))
+                .is_some_and(|e| e.eq_ignore_ascii_case("zip") || e.eq_ignore_ascii_case("jar"))
             {
                 Source::Zip(path)
             } else {

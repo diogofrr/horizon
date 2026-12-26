@@ -186,7 +186,8 @@ fn android_auto_setup(home: &std::path::Path) {
             .flatten()
             .filter(|e| {
                 let p = e.path();
-                p.extension().is_some_and(|ext| ext == "zip")
+                p.extension()
+                    .is_some_and(|ext| ext == "zip" || ext == "jar")
                     || (p.is_dir() && p.join("pack.mcmeta").is_file())
             })
             .filter_map(|e| e.file_name().into_string().ok())
@@ -194,33 +195,50 @@ fn android_auto_setup(home: &std::path::Path) {
         if !packs.is_empty() {
             let options_path = home.join("options.txt");
             let options_text = std::fs::read_to_string(&options_path).unwrap_or_default();
-            // Build the expected resourcePacks line with all found packs
             let pack_entries: Vec<String> = std::iter::once("\"vanilla\"".to_owned())
                 .chain(packs.iter().map(|p| format!("\"file/{p}\"")))
                 .collect();
             let pack_line = format!("resourcePacks:[{}]", pack_entries.join(","));
-            // Check if the current resourcePacks line already has all packs
+            // Also mark all mod packs as accepted-incompatible so the game
+            // loads them without a manual confirmation prompt (mod jars
+            // typically have a pack_format far below Horizon's).
+            let incompat_entries: Vec<String> =
+                packs.iter().map(|p| format!("\"file/{p}\"")).collect();
+            let incompat_line =
+                format!("incompatibleResourcePacks:[{}]", incompat_entries.join(","));
             let current_rp = options_text
                 .lines()
                 .find(|l| l.starts_with("resourcePacks:"))
                 .unwrap_or("");
-            if current_rp != pack_line {
+            let current_incompat = options_text
+                .lines()
+                .find(|l| l.starts_with("incompatibleResourcePacks:"))
+                .unwrap_or("");
+            if current_rp != pack_line || current_incompat != incompat_line {
                 for pack in &packs {
                     log::info!("Horizon: ensuring resource pack {pack} is active");
                 }
                 let mut new_options = String::new();
-                let mut replaced = false;
+                let mut replaced_rp = false;
+                let mut replaced_incompat = false;
                 for line in options_text.lines() {
                     if line.starts_with("resourcePacks:") {
                         new_options.push_str(&pack_line);
-                        replaced = true;
+                        replaced_rp = true;
+                    } else if line.starts_with("incompatibleResourcePacks:") {
+                        new_options.push_str(&incompat_line);
+                        replaced_incompat = true;
                     } else {
                         new_options.push_str(line);
                     }
                     new_options.push('\n');
                 }
-                if !replaced {
+                if !replaced_rp {
                     new_options.push_str(&pack_line);
+                    new_options.push('\n');
+                }
+                if !replaced_incompat {
+                    new_options.push_str(&incompat_line);
                     new_options.push('\n');
                 }
                 let _ = std::fs::write(&options_path, &new_options);
